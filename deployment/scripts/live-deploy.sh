@@ -10,7 +10,7 @@
 # the dev checkout (and its uncommitted changes) never affects the live tracker. The stack
 # keeps compose project "deployment", so the existing postgres container and the volume
 # deployment_issue_tracker_pgdata are reused: no data moves. Every deploy takes a pg_dump
-# first (under /home/akun/issue-tracker-live/backups/<release>/), runs forward migrations,
+# first (under /home/akun/issue-tracker-live/deploy-backups/<release>/), runs forward migrations,
 # and /health then reports the deployed SHA. Tests and ruff run before the backup and
 # migration. The SHA must already be merged into origin/dev.
 #

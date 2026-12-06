@@ -61,7 +61,7 @@ COMPOSE_PROJECT_NAME=issue_tracker_preflight POSTGRES_CONTAINER_NAME=issue-track
 COMPOSE_PROJECT_NAME=issue_tracker_preflight POSTGRES_CONTAINER_NAME=issue-tracker-preflight-postgres APP_HTTP_PORT=18000 docker compose -f deployment/docker-compose.local.yml run --rm app python -m ruff check --no-cache .
 ```
 
-On the dev host, check `http://192.168.10.20:8000/health` before and after these commands. The explicit Compose project, PostgreSQL container name, and host port keep temporary-worktree preflight from recreating the live dev stack.
+On the dev host, check `http://192.168.10.20:8000/health` before and after these commands. The explicit Compose project, PostgreSQL container name, and host port keep temporary-worktree preflight from recreating the live tracker.
 
 Expected coverage:
 

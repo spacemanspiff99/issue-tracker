@@ -302,7 +302,7 @@ target_run \
        '$deploy_path/deploy-backups/$release_id/pre-migration.dump'
      docker compose -f '$compose_file' exec -T postgres rm -f '/tmp/issue-tracker-pre-migration.dump'
      test -s '$deploy_path/deploy-backups/$release_id/pre-migration.dump'
-     echo 'Pre-migration backup: $deploy_path/backups/$release_id/pre-migration.dump'
+     echo 'Pre-migration backup: $deploy_path/deploy-backups/$release_id/pre-migration.dump'
    fi
    docker compose -f '$compose_file' run --rm app alembic upgrade head
    docker compose -f '$compose_file' up -d

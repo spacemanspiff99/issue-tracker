@@ -24,7 +24,7 @@ COMPOSE_PROJECT_NAME=issue_tracker_preflight POSTGRES_CONTAINER_NAME=issue-track
 docker compose -f deployment/docker-compose.local.yml up
 ```
 
-Use the isolated `COMPOSE_PROJECT_NAME`, `POSTGRES_CONTAINER_NAME`, and `APP_HTTP_PORT` values for temporary-worktree preflight on the dev host. Check `http://192.168.10.20:8000/health` before and after the preflight so the live dev app is not disrupted. Use the default `docker compose ... up` command only when intentionally running or restarting the normal local stack.
+Use the isolated `COMPOSE_PROJECT_NAME`, `POSTGRES_CONTAINER_NAME`, and `APP_HTTP_PORT` values for temporary-worktree preflight on the dev host. Check `http://192.168.10.20:8000/health` before and after the preflight so the live tracker is not disrupted. Use the default `docker compose ... up` command only when intentionally running or restarting the normal local stack.
 
 Run Playwright and browser UAT inside the Docker image or app container. The image installs Chromium and its Linux runtime dependencies during the Docker build; do not run host-level `playwright install --with-deps` or install browser system packages on the dev host from an agent session.
 
