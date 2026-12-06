@@ -40,9 +40,9 @@ alwaysApply: false
 
 - Workflow YAML must be ASCII-only.
 - Validate YAML syntax before pushing when workflows change.
-- Keep workflows small: lint/test, Docker build, and mirror rules are separate concerns.
+- Keep workflows small: lint/test and Docker build are separate concerns.
 - Do not author workflows directly on `main` unless explicitly requested.
-- Use concurrency for deploy or mirror workflows that can race.
+- Use concurrency for deploy workflows that can race.
 
 ## UAT Deploy Source-Of-Truth Gate
 
@@ -57,13 +57,11 @@ alwaysApply: false
 - Never copy dev or UAT data upward into production.
 - In closeout, report the deployed SHA and whether target data was preserved, freshly initialized, or explicitly restored/refreshed from another environment.
 
-## Mirror Rules Workflow
+## Mirroring To Vibecoding
 
-- This project mirrors `.cursor/rules/` to `spacemanspiff99/vibecoding` after rules changes land on `main`.
-- The vibecoding path is `projects/issue-tracker/cursor-rules/`.
-- This repository is the authoritative source for issue-tracker rules and guidance. Vibecoding receives mirrored guidance only.
-- The mirror is one-way from this project to vibecoding. Never edit mirrored rule content in vibecoding by hand.
-- The GitHub secret must be named `VIBECODING_MIRROR_TOKEN` and scoped only to vibecoding contents read/write.
+- This repository is the authoritative source for issue-tracker rules and guidance. Vibecoding receives mirrored guidance only, one-way. Never edit mirrored content in vibecoding by hand.
+- The mirror is refreshed by a local `gh`-authenticated PR from the vibecoding repo (`projects/issue-tracker/`), not by a GitHub Actions workflow or token. The runbook is `.claude/README.md`, "Mirroring".
+- The old `mirror-rules.yml` workflow and its `VIBECODING_MIRROR_TOKEN` secret were removed. Do not reintroduce them without an explicit owner decision.
 
 ## Verification Commands
 
@@ -75,7 +73,6 @@ docker system df
 python -m pytest tests/
 alembic upgrade head
 docker compose -f deployment/docker-compose.local.yml up --build
-python -c "import yaml; yaml.safe_load(open('.github/workflows/mirror-rules.yml'))"
 LC_ALL=C grep -RIn '[^ -~]' .cursor/rules .github/workflows documentation/standards
 ```
 

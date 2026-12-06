@@ -18,7 +18,7 @@ Edits to anything here go through the `rule-change` skill.
 
 This repo is the source; `spacemanspiff99/vibecoding` `projects/issue-tracker/` is a read-only mirror. Do not hand-edit the mirror.
 
-The old `.github/workflows/mirror-rules.yml` needs a `VIBECODING_MIRROR_TOKEN` secret this repo never had, so it has failed on every push to `main`. vibecoding now treats that path as legacy. Current method (vibecoding `documentation/guides/NEW_ENVIRONMENT_PROJECT_SETUP.md` section 6 to 9, no secrets):
+The old `.github/workflows/mirror-rules.yml` needed a `VIBECODING_MIRROR_TOKEN` secret this repo never had and failed on every push to `main`; it has been removed and vibecoding treats that path as legacy. Method (vibecoding `documentation/guides/NEW_ENVIRONMENT_PROJECT_SETUP.md` section 6 to 9, no secrets):
 
 1. Pick the source ref (normally `main`; record the real branch and SHA in the provenance file).
 2. In a vibecoding checkout, branch `codex/mirror-issue-tracker-<date>` from fresh `origin/main`.

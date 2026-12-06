@@ -20,7 +20,7 @@ git status --short --branch
 git rev-parse origin/dev
 ```
 
-- The deploy source is `git archive <sha>`, so uncommitted local changes never deploy. If the user expects them to, STOP: they must be committed, merged to `dev` by PR, and pushed first.
+- The deploy source is `git archive <sha>`, so uncommitted local changes never deploy. If the user expects them to, STOP: they must be committed, pushed, and landed on the ref being deployed through a PR first.
 - Default ref is `origin/dev`. Any other ref needs the user to name it explicitly.
 - Record the **full 40-char SHA**.
 
