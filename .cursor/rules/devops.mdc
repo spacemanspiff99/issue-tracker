@@ -40,7 +40,7 @@ alwaysApply: false
 
 - Workflow YAML must be ASCII-only.
 - Validate YAML syntax before pushing when workflows change.
-- Keep workflows small: lint/test, Docker build, and mirror rules are separate concerns.
+- Keep workflows small: lint/test and Docker build are separate concerns.
 - Do not author workflows directly on `main` unless explicitly requested.
 - Use concurrency for deploy workflows that can race.
 
