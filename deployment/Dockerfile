@@ -10,6 +10,8 @@ RUN useradd --create-home --shell /bin/sh appuser
 COPY pyproject.toml README.md /app/
 COPY src /app/src
 RUN pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir -e ".[dev]"
+# Playwright's bundled node driver needs libatomic1 before `--with-deps` can run apt itself.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /ms-playwright && python -m playwright install --with-deps chromium && chmod -R 755 /ms-playwright
 
 COPY alembic.ini /app/alembic.ini
