@@ -22,7 +22,7 @@ export APP_ENVIRONMENT=uat
 export EXPECTED_DEPLOY_SHA="$sha"
 export TARGET_HOST=192.168.10.20
 export EXPECTED_TARGET_HOST=192.168.10.20
-export EXPECTED_TARGET_HOSTNAME=cursor-issue-tracker
+export EXPECTED_TARGET_HOSTNAME=dev.it.462111.xyz
 export TARGET_USER="${USER:-akun}"
 export DEPLOY_PATH=/home/akun/issue-tracker-uat
 # Isolated from the live dev stack (project "deployment", container issue-tracker-postgres, port 8000).

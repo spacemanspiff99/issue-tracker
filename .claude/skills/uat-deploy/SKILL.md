@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Source of truth: `documentation/guides/deployment.md` ("Local UAT Deploy (No Runners)" and "UAT co-hosted on the dev host") and the Verification rules in `AGENTS.md`. If they disagree with this skill, the docs win; report the drift.
 
-A deploy moves **code only**. It never copies, resets, or restores target data. UAT runs on the dev host `192.168.10.20` (`cursor-issue-tracker`) next to the live dev app. It must never touch the dev stack (project `deployment`, container `issue-tracker-postgres`, volume `deployment_issue_tracker_pgdata`, port `8000`).
+A deploy moves **code only**. It never copies, resets, or restores target data. UAT runs on the dev host `192.168.10.20` (hostname `dev.it.462111.xyz`) next to the live tracker and the dev stack. It must never touch the live tracker (project `deployment`, container `issue-tracker-postgres`, volume `deployment_issue_tracker_pgdata`, port `8000`) or the dev stack (project `issue_tracker_dev`, container `issue-tracker-dev-postgres`, port `8001`).
 
 Production: there is no supported deploy path. Production moves to k3s with a shared Postgres and vault (issue `0178`, `documentation/issues/0178-prod-k3s-shared-postgres.md`). The `.github/workflows/local-pipeline.yml` runner workflow is **superseded**. Do not dispatch it.
 

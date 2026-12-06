@@ -1,7 +1,11 @@
+# Default project is the dev stack (port 8001, its own database). The live tracker runs as
+# project "deployment" on port 8000 from a pinned release, see deployment/scripts/live-deploy.sh.
+name: issue_tracker_dev
+
 services:
   postgres:
     restart: unless-stopped
-    container_name: ${POSTGRES_CONTAINER_NAME:-issue-tracker-postgres}
+    container_name: ${POSTGRES_CONTAINER_NAME:-issue-tracker-dev-postgres}
     image: postgres:16-alpine
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-issue_tracker}
@@ -51,15 +55,17 @@ services:
       APP_ENVIRONMENT: ${APP_ENVIRONMENT:-dev}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_FORMAT: ${LOG_FORMAT:-json}
+      DEPLOYED_SHA: ${DEPLOYED_SHA:-}
     ports:
-      - "${APP_HTTP_PORT:-8000}:8000"
+      - "${APP_HTTP_PORT:-8001}:8000"
     volumes:
       - ../src:/app/src
       - ../tests:/app/tests
       - ../migrations:/app/migrations
       - ../documentation:/app/documentation
-      - ../exports:/app/exports
-      - ../backups:/app/backups
+      # Live releases set APP_DATA_DIR to a path outside the release so data survives redeploys.
+      - ${APP_DATA_DIR:-..}/exports:/app/exports
+      - ${APP_DATA_DIR:-..}/backups:/app/backups
 
   app-https:
     build:

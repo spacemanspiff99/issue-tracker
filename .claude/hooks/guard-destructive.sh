@@ -46,6 +46,11 @@ if [[ "$cmd" =~ local-uat-deploy\.sh ]] && ! [[ "$cmd" =~ local-uat-deploy\.sh[[
   block "local-uat-deploy.sh needs a full 40-char SHA argument. Use /uat-deploy."
 fi
 
+# Live tracker deploy (0185) must pin the exact SHA too.
+if [[ "$cmd" =~ live-deploy\.sh ]] && ! [[ "$cmd" =~ live-deploy\.sh[[:space:]]+[\"\']?[0-9a-f]{40}([\"\'[:space:]]|$) ]]; then
+  block "live-deploy.sh needs a full 40-char SHA argument, merged into dev, with owner confirmation."
+fi
+
 # Superseded runner workflow (2026-11-05). Kept: dispatch must still pin the exact SHA.
 if [[ "$cmd" =~ gh[[:space:]]+workflow[[:space:]]+run.*local-pipeline ]] && ! [[ "$cmd" =~ expected_deploy_sha=[0-9a-f]{40} ]]; then
   block "local-pipeline dispatch must pass -f expected_deploy_sha=<full 40-char SHA>. Use /uat-deploy."

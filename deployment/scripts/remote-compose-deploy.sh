@@ -95,7 +95,7 @@ if [ -z "$app_environment" ]; then
 fi
 
 case "$deploy_path" in
-  /home/*/issue-tracker|/home/*/issue-tracker-uat|/opt/issue-tracker|/srv/issue-tracker) ;;
+  /home/*/issue-tracker|/home/*/issue-tracker-uat|/home/*/issue-tracker-live|/opt/issue-tracker|/srv/issue-tracker) ;;
   *)
     echo "Refusing unsafe DEPLOY_PATH: $deploy_path" >&2
     exit 2
@@ -111,7 +111,13 @@ if [ "$deploy_environment" = "uat" ]; then
       exit 2
       ;;
   esac
-  if [ -z "$postgres_container_name" ] || [ "$postgres_container_name" = "issue-tracker-postgres" ]; then
+  case "$compose_project_name" in
+    issue_tracker_dev)
+      echo "Refusing uat deploy: COMPOSE_PROJECT_NAME issue_tracker_dev belongs to the dev checkout" >&2
+      exit 2
+      ;;
+  esac
+  if [ -z "$postgres_container_name" ] || [ "$postgres_container_name" = "issue-tracker-postgres" ] || [ "$postgres_container_name" = "issue-tracker-dev-postgres" ]; then
     echo "Refusing uat deploy: POSTGRES_CONTAINER_NAME must be set to a UAT-only name" >&2
     exit 2
   fi
@@ -122,8 +128,45 @@ if [ "$deploy_environment" = "uat" ]; then
       exit 2
       ;;
   esac
-  if [ "$app_http_port" = "8000" ] || [ "$app_http_port" = "8443" ]; then
-    echo "Refusing uat deploy: APP_HTTP_PORT $app_http_port is reserved for the dev app" >&2
+  if [ "$app_http_port" = "8000" ] || [ "$app_http_port" = "8001" ] || [ "$app_http_port" = "8443" ]; then
+    echo "Refusing uat deploy: APP_HTTP_PORT $app_http_port is reserved for the live or dev app" >&2
+    exit 2
+  fi
+fi
+
+if [ "$deploy_environment" = "live" ]; then
+  # The live tracker on the dev host (0185). It must keep the existing compose project,
+  # postgres container and volume (deployment_issue_tracker_pgdata) and port 8000, deploy
+  # only a pinned SHA, always back up first, and never run browser UAT (it writes test data).
+  if [ "$target_mode" != "local" ]; then
+    echo "Refusing live deploy: TARGET_MODE must be local" >&2
+    exit 2
+  fi
+  if [ "$compose_project_name" != "deployment" ]; then
+    echo "Refusing live deploy: COMPOSE_PROJECT_NAME must be 'deployment' (got '${compose_project_name}')" >&2
+    exit 2
+  fi
+  if [ "$postgres_container_name" != "issue-tracker-postgres" ]; then
+    echo "Refusing live deploy: POSTGRES_CONTAINER_NAME must be issue-tracker-postgres" >&2
+    exit 2
+  fi
+  case "$deploy_path" in
+    */issue-tracker-live) ;;
+    *)
+      echo "Refusing live deploy: DEPLOY_PATH must end in issue-tracker-live (got '$deploy_path')" >&2
+      exit 2
+      ;;
+  esac
+  if [ "$app_http_port" != "8000" ]; then
+    echo "Refusing live deploy: APP_HTTP_PORT must be 8000 (got '$app_http_port')" >&2
+    exit 2
+  fi
+  if [ "$skip_db_backup" = "1" ]; then
+    echo "Refusing live deploy: SKIP_DB_BACKUP=1 is not allowed" >&2
+    exit 2
+  fi
+  if [ "$run_browser_uat" = "1" ]; then
+    echo "Refusing live deploy: RUN_BROWSER_UAT=1 would write test data into the live database" >&2
     exit 2
   fi
 fi
@@ -199,6 +242,10 @@ target_run \
    if [ -n '$postgres_container_name' ]; then export POSTGRES_CONTAINER_NAME='$postgres_container_name'; fi
    echo "Compose project: \${COMPOSE_PROJECT_NAME:-<default>}"
    export APP_ENVIRONMENT='$app_environment'
+   export DEPLOYED_SHA='$expected_deploy_sha'
+   export APP_DATA_DIR='$deploy_path'
+   mkdir -p '$deploy_path/exports' '$deploy_path/backups'
+   chmod u+rwx,go+rwx '$deploy_path/exports' '$deploy_path/backups'
    if [ '$deploy_environment' = 'prod' ]; then
      for required_name in APP_SECRET_KEY DATABASE_URL POSTGRES_PASSWORD; do
        case \"\$required_name\" in
@@ -256,6 +303,13 @@ target_run \
      fi
      sleep 3
    done
+   if [ '$deploy_environment' = 'live' ]; then
+     if ! curl -fsS '$app_healthcheck_url' | grep -q '\"deployed_sha\":\"$expected_deploy_sha\"'; then
+       echo 'Live deploy health does not report deployed_sha $expected_deploy_sha' >&2
+       exit 1
+     fi
+     echo 'Live /health reports deployed_sha $expected_deploy_sha'
+   fi
    docker compose -f '$compose_file' run --rm app python -m issue_tracker.mcp.server --smoke
    if [ '$run_browser_uat' = '1' ]; then
      if [ -d tests/e2e ]; then
