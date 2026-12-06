@@ -9,7 +9,7 @@ Use this guide after the Docker runtime gate passes in `documentation/issues/000
 - The app image builds from the current checkout.
 - Migrations have been run explicitly.
 - Tests pass through the app service.
-- The local stack is running at `http://localhost:8000`.
+- The local stack is running at `http://localhost:8001`.
 - The host has enough free disk for a fresh image build and Playwright/browser layers.
 
 Commands:
@@ -24,7 +24,7 @@ COMPOSE_PROJECT_NAME=issue_tracker_preflight POSTGRES_CONTAINER_NAME=issue-track
 docker compose -f deployment/docker-compose.local.yml up
 ```
 
-Use the isolated `COMPOSE_PROJECT_NAME`, `POSTGRES_CONTAINER_NAME`, and `APP_HTTP_PORT` values for temporary-worktree preflight on the dev host. Check `http://192.168.10.20:8000/health` before and after the preflight so the live dev app is not disrupted. Use the default `docker compose ... up` command only when intentionally running or restarting the normal local stack.
+Use the isolated `COMPOSE_PROJECT_NAME`, `POSTGRES_CONTAINER_NAME`, and `APP_HTTP_PORT` values for temporary-worktree preflight on the dev host. Check `http://192.168.10.20:8000/health` before and after the preflight so the live tracker is not disrupted. Use the default `docker compose ... up` command only when intentionally running or restarting the normal local stack.
 
 Run Playwright and browser UAT inside the Docker image or app container. The image installs Chromium and its Linux runtime dependencies during the Docker build; do not run host-level `playwright install --with-deps` or install browser system packages on the dev host from an agent session.
 
@@ -42,7 +42,7 @@ Only run `down -v` against the isolated preflight project named above. Do not re
 Health check:
 
 ```bash
-curl -fsS http://localhost:8000/health
+curl -fsS http://localhost:8001/health
 ```
 
 Expected result:
@@ -67,7 +67,7 @@ Record results in `documentation/uat/YYYY-MM-DD-local-uat.md`.
 
 ### 1. First-Run Setup
 
-Open `http://localhost:8000/setup`.
+Open `http://localhost:8001/setup`.
 
 Steps:
 
@@ -87,7 +87,7 @@ Expected:
 Steps:
 
 1. Use the logout button.
-2. Open `http://localhost:8000/login`.
+2. Open `http://localhost:8001/login`.
 3. Log in with the admin credentials.
 
 Expected:

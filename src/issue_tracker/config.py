@@ -17,6 +17,8 @@ class Settings(BaseModel):
     app_environment: str = "development"
     log_level: str = "INFO"
     log_format: str = "json"
+    # Full commit SHA of a pinned deploy (set by the deploy script); None for a dev checkout.
+    deployed_sha: str | None = None
 
 
 def _as_bool(value: str | None, default: bool) -> bool:
@@ -38,4 +40,5 @@ def get_settings() -> Settings:
         app_environment=getenv("APP_ENVIRONMENT", Settings().app_environment),
         log_level=getenv("LOG_LEVEL", Settings().log_level),
         log_format=getenv("LOG_FORMAT", Settings().log_format),
+        deployed_sha=getenv("DEPLOYED_SHA") or None,
     )

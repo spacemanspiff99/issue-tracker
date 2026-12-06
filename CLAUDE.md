@@ -20,6 +20,8 @@ $DC run --rm app python -m issue_tracker.mcp.server --smoke # MCP smoke
 $DC config                                                  # compose sanity
 ```
 
+`$DC` is the **dev stack**: compose project `issue_tracker_dev`, port `8001`, its own database. It never touches the live tracker. The **live tracker** (`http://192.168.10.20:8000`; compose project `deployment`, container `issue-tracker-postgres`, volume `deployment_issue_tracker_pgdata`) runs a pinned release under `/home/akun/issue-tracker-live`. Change it only with `deployment/scripts/live-deploy.sh <full-sha>`, for a SHA already merged into `dev` through the gate below. The script backs up first, and `/health` then reports `deployed_sha`. A live deploy changes the runtime that other projects depend on, so state the SHA and ask the owner before running it.
+
 Run browser and Playwright tests inside the image or app container only (see `documentation/guides/local-development.md`).
 
 `tests/conftest.py` runs `drop_all`/`create_all` against `TEST_DATABASE_URL`, which defaults to in-memory SQLite. Never point `TEST_DATABASE_URL` at the dev, UAT, or prod database. For PostgreSQL-backed tests, use a throwaway database or a compose project with a unique `COMPOSE_PROJECT_NAME`.
@@ -35,7 +37,7 @@ Run browser and Playwright tests inside the image or app container only (see `do
 
 ### Tracker Access
 
-- `.mcp.json` registers the `issue-tracker` stdio MCP server through the local compose stack. It uses the dev database; `docker compose run` starts the dev `postgres` service if it is not running (it never recreates the volume). Use it to check the active issue or sprint before starting work and to record status and evidence at closeout (see the dual-tracker rules in `AGENTS.md`).
+- `.mcp.json` registers the `issue-tracker` stdio MCP server by `docker exec` into the live app container `deployment-app-1`, so it reads and writes the live tracker database. If that container is not running, the MCP server is unavailable. It never starts or recreates containers. Use it to check the active issue or sprint before starting work and to record status and evidence at closeout (see the dual-tracker rules in `AGENTS.md`).
 - If the MCP server is unavailable, say so and fall back to the web UI or CLI. Do not skip the tracker check without telling the user.
 
 ### Skills
@@ -44,7 +46,7 @@ Use these project skills for high-risk or repeated workflows rather than improvi
 
 - `/uat-deploy`: source-of-truth gate, dry run, and SHA-pinned local UAT deploy on the dev host (`deployment/scripts/local-uat-deploy.sh`). There is no production path until issue `0178` (k3s).
 - `/data-refresh`: destructive prod->uat/dev or dev->uat data refresh with the exact `CONFIRM OVERWRITE <target>` gate.
-- `/local-uat-preflight`: fresh build, migration, tests, `/health`, browser UAT, and Docker cleanup without disturbing the live dev app.
+- `/local-uat-preflight`: fresh build, migration, tests, `/health`, browser UAT, and Docker cleanup without disturbing the live tracker.
 - `/sprint-closeout`: tracker and markdown reconciliation, AC/IT checklist, evidence, and STOP handoff.
 - `/rule-change`: gate for any edit to `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.cursor/rules/`, `.codex/rules/` or `.mcp.json` (review, no-orphan check, Version History row, re-mirror).
 
@@ -58,7 +60,7 @@ Use these project skills for high-risk or repeated workflows rather than improvi
 
 ### Agents, Hooks And Index
 
-[`.claude/README.md`](.claude/README.md) indexes `.claude/` and documents vibecoding mirroring. Two read-only Opus agents back the review rules: `branch-integration-reviewer` (merges into `dev`) and `rule-change-reviewer` (guidance edits). Hooks: `guard-destructive.sh` (Bash), `guard-paths.sh` (blocks writes to env files and existing Alembic migrations), `stale_model_ids.sh` (warns on superseded model IDs at session start).
+[`.claude/README.md`](.claude/README.md) indexes `.claude/` and documents vibecoding mirroring. Two read-only Opus agents back the review rules: `branch-integration-reviewer` (merges into `dev`) and `rule-change-reviewer` (guidance edits). Hooks: `guard-destructive.sh` (Bash; also requires a full SHA argument for the UAT and live deploy scripts), `guard-paths.sh` (blocks writes to env files and existing Alembic migrations), `stale_model_ids.sh` (warns on superseded model IDs at session start).
 
 ### Enforced Guards
 

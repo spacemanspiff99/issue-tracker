@@ -492,3 +492,30 @@ def test_issue_edit_metadata_comments_references_and_docs_surfaces(engine):
     assert "Markdown import plan" in planning.text
     assert "export-recovery-bundle" in backup.text
     assert "export-json" in backup.text
+
+
+def test_health_reports_deployed_sha(engine, monkeypatch):
+    from issue_tracker.config import get_settings
+
+    sha = "0123456789abcdef0123456789abcdef01234567"
+    monkeypatch.setenv("DEPLOYED_SHA", sha)
+    get_settings.cache_clear()
+    try:
+        client, _ = make_client(engine)
+        body = client.get("/health").json()
+    finally:
+        get_settings.cache_clear()
+    assert body == {"ok": True, "database": "ok", "deployed_sha": sha}
+
+
+def test_health_reports_null_sha_when_not_pinned(engine, monkeypatch):
+    from issue_tracker.config import get_settings
+
+    monkeypatch.delenv("DEPLOYED_SHA", raising=False)
+    get_settings.cache_clear()
+    try:
+        client, _ = make_client(engine)
+        body = client.get("/health").json()
+    finally:
+        get_settings.cache_clear()
+    assert body == {"ok": True, "database": "ok", "deployed_sha": None}

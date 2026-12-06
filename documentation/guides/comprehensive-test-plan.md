@@ -61,7 +61,7 @@ COMPOSE_PROJECT_NAME=issue_tracker_preflight POSTGRES_CONTAINER_NAME=issue-track
 COMPOSE_PROJECT_NAME=issue_tracker_preflight POSTGRES_CONTAINER_NAME=issue-tracker-preflight-postgres APP_HTTP_PORT=18000 docker compose -f deployment/docker-compose.local.yml run --rm app python -m ruff check --no-cache .
 ```
 
-On the dev host, check `http://192.168.10.20:8000/health` before and after these commands. The explicit Compose project, PostgreSQL container name, and host port keep temporary-worktree preflight from recreating the live dev stack.
+On the dev host, check `http://192.168.10.20:8000/health` before and after these commands. The explicit Compose project, PostgreSQL container name, and host port keep temporary-worktree preflight from recreating the live tracker.
 
 Expected coverage:
 
@@ -117,7 +117,7 @@ Start the local stack:
 
 ```bash
 docker compose -f deployment/docker-compose.local.yml up -d
-curl -fsS http://localhost:8000/health
+curl -fsS http://localhost:8001/health
 docker compose -f deployment/docker-compose.local.yml exec -e RUN_BROWSER_UAT=1 app python -m pytest tests/e2e/
 ```
 
@@ -337,7 +337,7 @@ Required UAT checks:
 - Pre-migration dump created under:
 
 ```text
-/home/akun/issue-tracker/backups/<sha>-<timestamp>/pre-migration.dump
+<deploy_path>/deploy-backups/<sha>-<timestamp>/pre-migration.dump
 ```
 
 - Dump file is non-empty.

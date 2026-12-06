@@ -241,7 +241,7 @@ def create_app() -> FastAPI:
     @app.get("/health")
     def health(session: Session = Depends(get_session)) -> dict[str, object]:
         check_database(session)
-        return {"ok": True, "database": "ok"}
+        return {"ok": True, "database": "ok", "deployed_sha": settings.deployed_sha}
 
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request, session: Session = Depends(get_session)):

@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Source of truth: `documentation/guides/deployment.md` ("Local UAT Deploy (No Runners)" and "UAT co-hosted on the dev host") and the Verification rules in `AGENTS.md`. If they disagree with this skill, the docs win; report the drift.
 
-A deploy moves **code only**. It never copies, resets, or restores target data. UAT runs on the dev host `192.168.10.20` (`cursor-issue-tracker`) next to the live dev app. It must never touch the dev stack (project `deployment`, container `issue-tracker-postgres`, volume `deployment_issue_tracker_pgdata`, port `8000`).
+A deploy moves **code only**. It never copies, resets, or restores target data. UAT runs on the dev host `192.168.10.20` (hostname `dev.it.462111.xyz`) next to the live tracker and the dev stack. It must never touch the live tracker (project `deployment`, container `issue-tracker-postgres`, volume `deployment_issue_tracker_pgdata`, port `8000`) or the dev stack (project `issue_tracker_dev`, container `issue-tracker-dev-postgres`, port `8001`).
 
 Production: there is no supported deploy path. Production moves to k3s with a shared Postgres and vault (issue `0178`, `documentation/issues/0178-prod-k3s-shared-postgres.md`). The `.github/workflows/local-pipeline.yml` runner workflow is **superseded**. Do not dispatch it.
 
@@ -39,7 +39,7 @@ Report exactly:
 - Operation: local code deploy via `deployment/scripts/local-uat-deploy.sh`
 - SHA (full) and ref
 - Target: `issue_tracker_uat` stack, `/home/akun/issue-tracker-uat`, port `8100`, container `issue-tracker-uat-postgres`
-- Data: UAT volume `issue_tracker_uat_issue_tracker_pgdata` preserved, with a pre-migration backup under `/home/akun/issue-tracker-uat/backups/<sha>-<timestamp>/`. The dev volume is untouched.
+- Data: UAT volume `issue_tracker_uat_issue_tracker_pgdata` preserved, with a pre-migration backup under `/home/akun/issue-tracker-uat/deploy-backups/<sha>-<timestamp>/`. The live tracker and dev stack volumes are untouched.
 - Migrations: forward-only `alembic upgrade head`
 - Rollback outline: repoint `/home/akun/issue-tracker-uat/current` to the previous release and `up -d` with the UAT env. A data restore needs a separate, explicit request naming the backup.
 
@@ -50,10 +50,10 @@ Wait for the user to approve that exact SHA. Approval of an earlier SHA does not
 ```bash
 deployment/scripts/local-uat-deploy.sh <full-sha>
 curl -fsS http://192.168.10.20:8100/health
-curl -fsS http://192.168.10.20:8000/health   # live dev must still be healthy, if it was running
+curl -fsS http://192.168.10.20:8000/health   # live tracker must still be healthy
 ```
 
-The guard hook blocks the script without a full 40-char SHA. Pass only if: backup, Alembic, tests, ruff, `/health` (DB connected), MCP smoke, and browser UAT all pass, and the dev stack is unchanged.
+The guard hook blocks the script without a full 40-char SHA. Pass only if: backup, Alembic, tests, ruff, `/health` (DB connected), MCP smoke, and browser UAT all pass, and the live tracker and dev stack are unchanged.
 
 Any manual compose command against UAT must carry `COMPOSE_PROJECT_NAME=issue_tracker_uat POSTGRES_CONTAINER_NAME=issue-tracker-uat-postgres APP_HTTP_PORT=8100`, run from `/home/akun/issue-tracker-uat/current`. Without these, compose targets the dev stack.
 
