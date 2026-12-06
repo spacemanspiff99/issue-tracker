@@ -55,7 +55,7 @@ Acceptance criteria:
 
 ### `0182` Pre-triage backup (dropped)
 
-The owner says on 2026-11-17 that the dev database holds nothing worth keeping, so no ticket. A plain `pg_dump` runs before deletions only as a free safety net.
+The owner says on 2026-11-17 that the dev database holds nothing worth keeping, so no ticket. A plain `pg_dump` runs before deletions only as a free safety net. Tracker issue `0182` is cancelled; the criteria below are kept for reference and are not gates.
 
 - [ ] A `pg_dump -Fc` of the live database exists under `backups/` (git-ignored), is non-empty, and `pg_restore --list` reads it.
 - [ ] A test restore into a throwaway database shows the row counts for projects, issues, and sprints match the live database.
@@ -92,7 +92,7 @@ Acceptance criteria:
 
 ### `0185` Pinned live instance
 
-Recommendation: run the live tracker as a SHA-pinned stack built from `git archive <sha>`, reusing the guards in `local-uat-deploy.sh`. Keep the existing volume (no data move) and the `restart: unless-stopped` change now in the working tree. Do day-to-day development in a separate compose project on another port, so editing code never changes the live tracker.
+Recommendation: run the live tracker as a SHA-pinned stack built from `git archive <sha>`, reusing the guards in `local-uat-deploy.sh`. Keep the existing volume (no data move) and the `restart: unless-stopped` policy (merged in #41). Do day-to-day development in a separate compose project on another port, so editing code never changes the live tracker.
 
 - [ ] The live instance reports its deployed SHA (for example on `/health` or in a recorded deploy log), and the deploy refuses dirty or unpushed SHAs.
 - [ ] A dev stack can run tests and preflight without touching `issue_tracker_pgdata` or port `8000`.
@@ -149,7 +149,7 @@ This is a `deep` architecture change touching schema, auth, and the API contract
 | `0194` | Project milestones (create, list, issue assignment, filter by name). Initiatives are minimal (create, list, link a project) | standard |
 | `0196` | File upload (`fileUpload`, then PUT to `uploadUrl`, then `assetUrl`) and `attachmentCreate`, stored on the data volume and included in backups (`IT-5`, `IT-6`) | standard |
 | `0197` | `/graphql` endpoint implementing every query and mutation shape in the fixtures, with filters (`title.startsWith`, `project.id.eq`, `projectMilestone.name.eq`, state, label, parent, updatedAt), `orderBy`, and pagination (`IT-4`) | deep |
-| `0198` | `LINEAR_API_URL` override PRs for `vibecoding/scripts/linear.py` (through the mirror workflow) and relay67's scripts. Each repo session makes the change in its own repo | standard |
+| `0198` | `LINEAR_API_URL` override PRs for `vibecoding/scripts/linear.py` (a local `gh` PR in the vibecoding repo; the mirror workflow was removed in #40) and relay67's scripts. Each repo session makes the change in its own repo | standard |
 | `0199` | GitHub branch-token automation: a dev-host poller (outbound `gh` API only) moves `wea-###` issues to In Progress on branch push and In Review on a non-draft PR, with per-project branch rules | deep |
 | `0200` | MCP compat tools with Linear MCP names over the same services | deep |
 
@@ -220,7 +220,7 @@ Progress as of 2026-11-17:
 
 - `0181` done: PR #36 merged into `dev` (`c44c20f`). Opus review PASS, twice.
 - PostgreSQL test support: PR #37 merged into `dev` (`2879038`). The `postgres-test` service plus a `_test` name guard in `tests/conftest.py` and the `.claude` hook. It also fixes the recovery-bundle aborted-transaction bug that the PostgreSQL run exposed.
-- Commit/PR/Opus-review rule and hook update: pushed to PR #33 (`chore/claude-code-guidance`, `c773286`).
+- Commit/PR/Opus-review rule and hook update: PR #33 (`chore/claude-code-guidance`), merged into `dev` 2026-12-06.
 - `0183` done: 21 test projects deleted. Project 1 is intact (167 issues, 12 sprints). `0153` cancelled.
 - `0184` done: sprints `0119`, `0140`, `0168` closed. `0173`–`0175` cancelled as superseded. `0122`–`0128` and the `0140` issues returned to backlog.
 - `0201`: fixtures received for relay67 (57 lines) and weather-app (49 lines). matterhub is pending (its session was offline).

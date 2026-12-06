@@ -64,6 +64,7 @@ Current planning additions:
 - `documentation/sprints/0119-production-readiness-comprehensive-test-drill.md` plans the comprehensive production-readiness drill before production-project use.
 - `documentation/sprints/0129-uat-as-staging-dev-seed-production-readiness.md` plans the dev-to-UAT seed refresh and full UAT-as-staging production-readiness sprint for the pre-production app.
 - `documentation/sprints/0140-urgent-usability-rescue.md` plans the urgent user-flow-first usability rescue backlog for intake, overview, backlog, board, releases, categories, sprints, and contextual help.
+- `documentation/sprints/0180-mvp-linear-replacement.md` is the active MVP sprint: replace Linear as the backlog for the owner's other projects, live on the dev host. `documentation/planning/MVP_SCOPE_LOCK.md` records the original single-user scope it replaces. Linear operation traces used as conformance fixtures live in `tests/fixtures/linear_traces/`.
 - `documentation/design/magicpatterns/UI.tsx` preserves the protected MagicPatterns-generated UI source artifact for Sprint 0073.
 - `documentation/guides/ai-coding-tracker-ux.md` records the AI-coding-specific UX principles behind the Sprint 0050 workspace changes.
 - `documentation/prompts/0043-finish-overnight-modern-web-app-buildout.md` is the fresh-session execution prompt for finishing Sprint 0043.
