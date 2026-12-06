@@ -46,16 +46,31 @@ Use these project skills for high-risk or repeated workflows rather than improvi
 - `/data-refresh`: destructive prod->uat/dev or dev->uat data refresh with the exact `CONFIRM OVERWRITE <target>` gate.
 - `/local-uat-preflight`: fresh build, migration, tests, `/health`, browser UAT, and Docker cleanup without disturbing the live dev app.
 - `/sprint-closeout`: tracker and markdown reconciliation, AC/IT checklist, evidence, and STOP handoff.
+- `/rule-change`: gate for any edit to `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.cursor/rules/`, `.codex/rules/` or `.mcp.json` (review, no-orphan check, Version History row, re-mirror).
+
+| When you are... | Skill |
+|---|---|
+| Deploying to local UAT | `/uat-deploy` |
+| Overwriting uat/dev data | `/data-refresh` |
+| Claiming UAT readiness or running browser UAT | `/local-uat-preflight` |
+| Finishing or closing an issue or sprint | `/sprint-closeout` |
+| Editing guidance, rules, skills, hooks or settings | `/rule-change` |
+
+### Agents, Hooks And Index
+
+[`.claude/README.md`](.claude/README.md) indexes `.claude/` and documents vibecoding mirroring. Two read-only Opus agents back the review rules: `branch-integration-reviewer` (merges into `dev`) and `rule-change-reviewer` (guidance edits). Hooks: `guard-destructive.sh` (Bash), `guard-paths.sh` (blocks writes to env files and existing Alembic migrations), `stale_model_ids.sh` (warns on superseded model IDs at session start).
 
 ### Enforced Guards
 
 `.claude/settings.json` denies or asks before destructive commands, including volume removal, broad prune, `alembic downgrade`, force-push, `git reset --hard`, host Playwright installs, and `sudo`. A denied command is a STOP signal: explain the situation and ask the user. Never work around a guard.
 
+`.claude/settings.json` denies agent edits to itself; propose permission changes in the PR and let the owner apply them.
+
 ### Git
 
 - Branch from `dev` and open PRs into `dev`. Promote `dev` to `main` only by PR, and only when asked.
 - For work tracked in an active sprint or issue, Claude Code may commit, push its feature/fix branch, and open a PR into `dev` without asking each time (owner standing approval, 2026-11-17).
-- Merge a PR into `dev` only after (1) the Docker test gate and `ruff` pass, and (2) an independent Opus review subagent (read-only) has reviewed the diff against fresh `origin/dev` and approved. Give the reviewer the diff and the issue's acceptance criteria, not your conclusion. The reviewer checks target freshness and merge base, overlap with other open branches, test evidence for each acceptance criterion, forbidden scope (secrets, data, deploy targets), model attribution, and rendered evidence for UI changes. Fix any FAIL finding and get a re-review. If `dev` moved after the review, review again.
+- Merge a PR into `dev` only after (1) the Docker test gate and `ruff` pass, and (2) an independent Opus review subagent (read-only; use the `branch-integration-reviewer` agent) has reviewed the diff against fresh `origin/dev` and approved. Give the reviewer the diff and the issue's acceptance criteria, not your conclusion. The reviewer checks target freshness and merge base, overlap with other open branches, test evidence for each acceptance criterion, forbidden scope (secrets, data, deploy targets), model attribution, and rendered evidence for UI changes. Fix any FAIL finding and get a re-review. If `dev` moved after the review, review again.
 - PR bodies carry `Model: <model> (effort: <level>)`. Merge notes record the reviewer verdict, the reviewed target SHA, the merge base, and the tracker issues carried with their status before and after. This mirrors the weather-app Shared Branch Integration Gate.
 - Never force-push (including `--force-with-lease`) to `dev` or `main`, and never resolve conflicts by taking whole-file ours/theirs.
 - Outside tracked work, commit or push only when the user asks. Never push to `main`, force-push, or merge `dev` into `main` without an explicit request.

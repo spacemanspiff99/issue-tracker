@@ -9,7 +9,7 @@ These instructions apply to the whole repository and are shared by OpenAI Codex 
 - Keep Alembic migrations in the root `migrations/` folder. Do not add a second migration tree.
 - Keep docs in `documentation/`, deployment assets in `deployment/`, and root files limited to unavoidable project metadata.
 - Do not create orphan documentation: every new doc must be linked from the relevant planning doc, guide index, README section, issue, sprint, or another discoverable document.
-- Do not create orphan rules or guidance: every new rule, skill, or harness config file must be referenced from `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/core.mdc`, the mirror workflow, or the relevant harness entrypoint.
+- Do not create orphan rules or guidance: every new rule, skill, or harness config file must be referenced from `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/core.mdc`, `.claude/README.md`, or the relevant harness entrypoint.
 - Branch model: `dev` is the integration branch; short-lived feature/fix branches (for example `deploy/<slug>`, `chore/<slug>`) branch from and merge back into `dev`; `dev` is promoted to `main` by pull request. Do not commit directly to `main`. Prefer one behavior change per PR.
 
 ## Dual Tracker Dogfooding
@@ -110,7 +110,7 @@ These instructions apply to the whole repository and are shared by OpenAI Codex 
 - Treat production-to-UAT/dev and dev-to-UAT data refresh as destructive to the target environment. Require the exact `CONFIRM OVERWRITE <target>` confirmation before overwriting target data, even when the operation is intentionally non-destructive to production.
 - Generic approval such as `ok`, `continue`, `ssh key setup`, `credentials ready`, `try again`, or approval of command access is not destructive-action approval.
 - This repository is the authoritative source for issue-tracker guidance. `spacemanspiff99/vibecoding` receives mirrored guidance only.
-- Do not edit mirrored guidance in `spacemanspiff99/vibecoding` by hand. Edit this source repository, then let the mirror workflow publish to vibecoding.
+- Do not edit mirrored guidance in `spacemanspiff99/vibecoding` by hand. Edit this source repository, then re-mirror to vibecoding with a local `gh`-authenticated PR from the vibecoding repo (see `.claude/README.md`, "Mirroring"). The legacy `mirror-rules.yml` workflow needs a `VIBECODING_MIRROR_TOKEN` secret that is not configured and is not the current method.
 
 ## Evidence And Closeout
 
