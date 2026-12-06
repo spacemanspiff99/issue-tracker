@@ -110,7 +110,7 @@ These instructions apply to the whole repository and are shared by OpenAI Codex 
 - Treat production-to-UAT/dev and dev-to-UAT data refresh as destructive to the target environment. Require the exact `CONFIRM OVERWRITE <target>` confirmation before overwriting target data, even when the operation is intentionally non-destructive to production.
 - Generic approval such as `ok`, `continue`, `ssh key setup`, `credentials ready`, `try again`, or approval of command access is not destructive-action approval.
 - This repository is the authoritative source for issue-tracker guidance. `spacemanspiff99/vibecoding` receives mirrored guidance only.
-- Do not edit mirrored guidance in `spacemanspiff99/vibecoding` by hand. Edit this source repository, then re-mirror to vibecoding with a local `gh`-authenticated PR from the vibecoding repo (see `.claude/README.md`, "Mirroring"). The legacy `mirror-rules.yml` workflow needs a `VIBECODING_MIRROR_TOKEN` secret that is not configured and is not the current method.
+- Do not edit mirrored guidance in `spacemanspiff99/vibecoding` by hand. Edit this source repository, then re-mirror to vibecoding with a local `gh`-authenticated PR from the vibecoding repo (see `.claude/README.md`, "Mirroring"). The old token-based `mirror-rules.yml` workflow was removed; do not reintroduce it.
 
 ## Evidence And Closeout
 
