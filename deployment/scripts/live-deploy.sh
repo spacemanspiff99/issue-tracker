@@ -31,6 +31,10 @@ if ! git merge-base --is-ancestor "$sha" origin/dev 2>/dev/null; then
   echo "Refusing live deploy: $sha is not merged into origin/dev (merge through the review gate first)" >&2
   exit 2
 fi
+if ! git cat-file -e "$sha:deployment/scripts/live-deploy.sh" 2>/dev/null; then
+  echo "Refusing live deploy: $sha predates the pinned live layout (0185); it cannot report deployed_sha" >&2
+  exit 2
+fi
 
 live_path=/home/akun/issue-tracker-live
 live_env="$live_path/live.env"

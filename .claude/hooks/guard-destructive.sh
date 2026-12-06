@@ -68,7 +68,7 @@ for seg in re.split(r"&&|\|\||[;&|\n]", cmd):
             print(m.group(0))
             raise SystemExit
 PY
-)"
+)" || deploy_violation="deploy guard check failed (python3 error);"
 if [[ -n "$deploy_violation" ]]; then
   block "$deploy_violation needs a full 40-char SHA argument (live: merged into dev, with owner confirmation). Use /uat-deploy for UAT."
 fi
