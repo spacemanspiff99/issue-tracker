@@ -117,7 +117,7 @@ Start the local stack:
 
 ```bash
 docker compose -f deployment/docker-compose.local.yml up -d
-curl -fsS http://localhost:8000/health
+curl -fsS http://localhost:8001/health
 docker compose -f deployment/docker-compose.local.yml exec -e RUN_BROWSER_UAT=1 app python -m pytest tests/e2e/
 ```
 
@@ -337,7 +337,7 @@ Required UAT checks:
 - Pre-migration dump created under:
 
 ```text
-/home/akun/issue-tracker/backups/<sha>-<timestamp>/pre-migration.dump
+<deploy_path>/deploy-backups/<sha>-<timestamp>/pre-migration.dump
 ```
 
 - Dump file is non-empty.

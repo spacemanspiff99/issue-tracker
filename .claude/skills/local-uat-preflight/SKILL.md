@@ -1,6 +1,6 @@
 ---
 name: local-uat-preflight
-description: Run the local manual-UAT readiness gate in an isolated Docker Compose project without disturbing the live dev app. Use before claiming local UAT readiness, before a UAT deploy, or when asked to run the full local test gate or browser UAT.
+description: Run the local manual-UAT readiness gate in an isolated Docker Compose project without disturbing the live tracker. Use before claiming local UAT readiness, before a UAT deploy, or when asked to run the full local test gate or browser UAT.
 ---
 
 # Local UAT Preflight
@@ -18,7 +18,7 @@ Every compose command uses this literal isolated prefix, written out in full eac
 ```bash
 df -h / /tmp
 docker system df
-curl -fsS http://192.168.10.20:8000/health   # live dev; record result, do not restart it
+curl -fsS http://192.168.10.20:8000/health   # live tracker; record result, do not restart it
 ```
 
 Low disk: stop and report. Do not prune volumes.
@@ -44,7 +44,7 @@ Then run the browser path inside the container (Playwright is in the image; neve
 docker image rm issue_tracker_preflight-app
 docker builder prune
 docker system df
-curl -fsS http://192.168.10.20:8000/health   # live dev must still be healthy
+curl -fsS http://192.168.10.20:8000/health   # live tracker must still be healthy
 ```
 
 `down -v` is allowed **only** with `COMPOSE_PROJECT_NAME=issue_tracker_preflight`; the guard hook enforces this. Never run `up`, `down`, or `rm` against the default dev project unless the user asks to restart dev.

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Deploy an exact pushed commit to UAT on this host (192.168.10.20, cursor-issue-tracker)
-# as an isolated compose stack next to the live dev app. No GitHub Actions runner, no SSH.
+# Deploy an exact pushed commit to UAT on this host (192.168.10.20, dev.it.462111.xyz)
+# as an isolated compose stack next to the live tracker and the dev stack. No GitHub Actions
+# runner, no SSH.
 #
 # Usage:
 #   deployment/scripts/local-uat-deploy.sh <full-commit-sha>             # deploy
@@ -25,7 +26,8 @@ export EXPECTED_TARGET_HOST=192.168.10.20
 export EXPECTED_TARGET_HOSTNAME=dev.it.462111.xyz
 export TARGET_USER="${USER:-akun}"
 export DEPLOY_PATH=/home/akun/issue-tracker-uat
-# Isolated from the live dev stack (project "deployment", container issue-tracker-postgres, port 8000).
+# Isolated from the live tracker (project "deployment", container issue-tracker-postgres, port 8000)
+# and the dev stack (project issue_tracker_dev, container issue-tracker-dev-postgres, port 8001).
 export COMPOSE_PROJECT_NAME=issue_tracker_uat
 export POSTGRES_CONTAINER_NAME=issue-tracker-uat-postgres
 export APP_HTTP_PORT=8100

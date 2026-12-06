@@ -90,7 +90,7 @@ docker compose -f deployment/docker-compose.local.yml build
 docker compose -f deployment/docker-compose.local.yml run --rm app alembic upgrade head
 docker compose -f deployment/docker-compose.local.yml run --rm app python -m pytest tests/
 docker compose -f deployment/docker-compose.local.yml up -d
-curl -fsS http://localhost:8000/health
+curl -fsS http://localhost:8001/health
 docker compose -f deployment/docker-compose.local.yml exec -u root app env RUN_BROWSER_UAT=1 python -m pytest tests/e2e/
 docker compose -f deployment/docker-compose.local.yml run --rm app python -m issue_tracker.mcp.server --smoke
 docker compose -f deployment/docker-compose.local.yml run --rm app python -m ruff check --no-cache .

@@ -11,16 +11,26 @@
 # keeps compose project "deployment", so the existing postgres container and the volume
 # deployment_issue_tracker_pgdata are reused: no data moves. Every deploy takes a pg_dump
 # first (under /home/akun/issue-tracker-live/backups/<release>/), runs forward migrations,
-# and /health then reports the deployed SHA.
+# and /health then reports the deployed SHA. Tests and ruff run before the backup and
+# migration. The SHA must already be merged into origin/dev.
 #
-# Optional config: /home/akun/issue-tracker-live/live.env (git-ignored, never committed) is
-# sourced when present, for example APP_SECRET_KEY and SESSION_COOKIE_SECURE.
+# Optional config: /home/akun/issue-tracker-live/live.env (outside any checkout, never
+# committed) is sourced when present, for example APP_SECRET_KEY and SESSION_COOKIE_SECURE.
+# Do not set POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB or DATABASE_URL there unless they
+# match the existing volume: postgres applies them only when it first creates the database.
+#
+# Pre-deploy dumps go to /home/akun/issue-tracker-live/deploy-backups/<release>/, which the
+# app container does not mount. Rollback: deploy the previous SHA (see deployment guide).
 set -euo pipefail
 
 sha="${1:?usage: live-deploy.sh <full-commit-sha>}"
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo_root"
 git fetch --quiet origin
+if ! git merge-base --is-ancestor "$sha" origin/dev 2>/dev/null; then
+  echo "Refusing live deploy: $sha is not merged into origin/dev (merge through the review gate first)" >&2
+  exit 2
+fi
 
 live_path=/home/akun/issue-tracker-live
 live_env="$live_path/live.env"

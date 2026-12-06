@@ -12,7 +12,7 @@ docker compose -f deployment/docker-compose.local.yml run --rm app alembic upgra
 docker compose -f deployment/docker-compose.local.yml up
 ```
 
-Open `http://localhost:8000/setup` and create the admin account. Passwords are hashed with Argon2 and are never logged by the app.
+Open `http://localhost:8001/setup` and create the admin account. Passwords are hashed with Argon2 and are never logged by the app.
 
 Use a browser on another machine with microphone support by running local HTTPS on the LAN. First generate a local development CA and server certificate. Include the hostname or IP address that the other machine will use in `--host`:
 

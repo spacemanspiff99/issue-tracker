@@ -15,8 +15,9 @@ app_base_url="${APP_BASE_URL:-http://${target_host}:8000}"
 # health is checked on the target host directly unless APP_HEALTHCHECK_URL overrides it.
 app_healthcheck_url="${APP_HEALTHCHECK_URL:-${app_base_url}/health}"
 app_http_port="${APP_HTTP_PORT:-8000}"
-# Isolation for co-hosted stacks (UAT on the dev host). Empty keeps compose defaults,
-# which is what existing single-purpose hosts (prod) rely on for their volume names.
+# Compose project. Required: the compose file's default project is the dev stack
+# (issue_tracker_dev), so an empty value would deploy onto a new, empty database. Existing
+# single-purpose hosts (prod) must pass the project that owns their volume, e.g. deployment.
 compose_project_name="${COMPOSE_PROJECT_NAME:-}"
 postgres_container_name="${POSTGRES_CONTAINER_NAME:-}"
 run_browser_uat="${RUN_BROWSER_UAT:-0}"
@@ -94,6 +95,15 @@ if [ -z "$app_environment" ]; then
   esac
 fi
 
+if [ -z "$compose_project_name" ]; then
+  echo "Refusing deploy: COMPOSE_PROJECT_NAME is required (the compose default is the dev stack issue_tracker_dev)" >&2
+  exit 2
+fi
+if [ "$compose_project_name" = "issue_tracker_dev" ]; then
+  echo "Refusing deploy: COMPOSE_PROJECT_NAME issue_tracker_dev belongs to the dev checkout" >&2
+  exit 2
+fi
+
 case "$deploy_path" in
   /home/*/issue-tracker|/home/*/issue-tracker-uat|/home/*/issue-tracker-live|/opt/issue-tracker|/srv/issue-tracker) ;;
   *)
@@ -103,7 +113,7 @@ case "$deploy_path" in
 esac
 
 if [ "$deploy_environment" = "uat" ]; then
-  # UAT shares a host with the live dev app: it must never reuse the dev compose project,
+  # UAT shares a host with the live tracker and the dev stack: it must never reuse their compose projects,
   # dev checkout, dev postgres container, or dev port.
   case "$compose_project_name" in
     ""|deployment)
@@ -238,14 +248,14 @@ target_run \
    chmod -R u+rwX,go+rwX exports backups
    export APP_BASE_URL='$app_base_url'
    export APP_HTTP_PORT='$app_http_port'
-   if [ -n '$compose_project_name' ]; then export COMPOSE_PROJECT_NAME='$compose_project_name'; fi
+   export COMPOSE_PROJECT_NAME='$compose_project_name'
    if [ -n '$postgres_container_name' ]; then export POSTGRES_CONTAINER_NAME='$postgres_container_name'; fi
    echo "Compose project: \${COMPOSE_PROJECT_NAME:-<default>}"
    export APP_ENVIRONMENT='$app_environment'
    export DEPLOYED_SHA='$expected_deploy_sha'
    export APP_DATA_DIR='$deploy_path'
    mkdir -p '$deploy_path/exports' '$deploy_path/backups'
-   chmod u+rwx,go+rwx '$deploy_path/exports' '$deploy_path/backups'
+   chmod u+rwx,g+rwx,o-rwx '$deploy_path/exports' '$deploy_path/backups'
    if [ '$deploy_environment' = 'prod' ]; then
      for required_name in APP_SECRET_KEY DATABASE_URL POSTGRES_PASSWORD; do
        case \"\$required_name\" in
@@ -260,8 +270,16 @@ target_run \
      done
    fi
    docker compose -f '$compose_file' build
+   # Tests and lint run before the backup and migration, so a failing release never migrates
+   # the target database. The suite uses in-memory SQLite (tests/conftest.py), not the target.
+   if [ '$run_tests' = '1' ]; then
+     docker compose -f '$compose_file' run --rm --no-deps app python -m pytest tests/ -p no:cacheprovider
+   fi
+   if [ '$run_ruff' = '1' ]; then
+     docker compose -f '$compose_file' run --rm --no-deps app python -m ruff check --no-cache .
+   fi
    if [ '$skip_db_backup' != '1' ]; then
-     mkdir -p '$deploy_path/backups/$release_id'
+     mkdir -p '$deploy_path/deploy-backups/$release_id'
      docker compose -f '$compose_file' up -d postgres
      for attempt in 1 2 3 4 5 6 7 8 9 10; do
        if docker compose -f '$compose_file' exec -T postgres pg_isready \
@@ -281,18 +299,12 @@ target_run \
        -f '/tmp/issue-tracker-pre-migration.dump'
      docker compose -f '$compose_file' cp \
        postgres:/tmp/issue-tracker-pre-migration.dump \
-       '$deploy_path/backups/$release_id/pre-migration.dump'
+       '$deploy_path/deploy-backups/$release_id/pre-migration.dump'
      docker compose -f '$compose_file' exec -T postgres rm -f '/tmp/issue-tracker-pre-migration.dump'
-     test -s '$deploy_path/backups/$release_id/pre-migration.dump'
+     test -s '$deploy_path/deploy-backups/$release_id/pre-migration.dump'
      echo 'Pre-migration backup: $deploy_path/backups/$release_id/pre-migration.dump'
    fi
    docker compose -f '$compose_file' run --rm app alembic upgrade head
-   if [ '$run_tests' = '1' ]; then
-     docker compose -f '$compose_file' run --rm app python -m pytest tests/
-   fi
-   if [ '$run_ruff' = '1' ]; then
-     docker compose -f '$compose_file' run --rm app python -m ruff check --no-cache .
-   fi
    docker compose -f '$compose_file' up -d
    for attempt in 1 2 3 4 5 6 7 8 9 10; do
      if curl -fsS '$app_healthcheck_url'; then

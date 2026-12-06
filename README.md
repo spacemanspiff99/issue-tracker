@@ -28,7 +28,7 @@ docker compose -f deployment/docker-compose.local.yml run --rm app python -m pyt
 docker compose -f deployment/docker-compose.local.yml up
 ```
 
-The web app runs at `http://localhost:8000`. Visit `/setup` on a fresh database to create the one admin user.
+The web app runs at `http://localhost:8001`. Visit `/setup` on a fresh database to create the one admin user.
 
 ## Useful Commands
 

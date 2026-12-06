@@ -29,7 +29,7 @@ fi
 [[ "$cmd" =~ git[[:space:]]+reset[[:space:]]+--hard ]] && block "git reset --hard discards work."
 [[ "$cmd" =~ git[[:space:]]+clean[[:space:]]+-[a-z]*f ]] && block "git clean -f deletes untracked files."
 [[ "$cmd" =~ rm[[:space:]]+-[a-z]*r[a-z]*f|rm[[:space:]]+-[a-z]*f[a-z]*r ]] && block "rm -rf requires explicit user confirmation."
-[[ "$cmd" =~ TEST_DATABASE_URL=.*(@postgres[:/]|@issue-tracker(-uat)?-postgres|192\.168\.10\.2[067]|issue-tracker\.akun|it\.462111\.xyz) ]] && block "TEST_DATABASE_URL points at a real tracker database; tests drop_all."
+[[ "$cmd" =~ TEST_DATABASE_URL=.*(@postgres[:/]|@issue-tracker(-uat|-dev)?-postgres|192\.168\.10\.2[067]|issue-tracker\.akun|it\.462111\.xyz) ]] && block "TEST_DATABASE_URL points at a real tracker database; tests drop_all."
 # PostgreSQL tests are allowed only against a throwaway database whose name ends in _test
 # (the postgres-test compose service). tests/conftest.py enforces the same rule.
 if [[ "$cmd" =~ TEST_DATABASE_URL=[\"\']?postgres[^[:space:]]*/([A-Za-z0-9_]+) ]] && ! [[ "${BASH_REMATCH[1]}" =~ _test$ ]]; then
@@ -41,14 +41,36 @@ if [[ "$cmd" =~ playwright[[:space:]]+install ]] && ! [[ "$cmd" =~ docker[[:spac
   block "Host Playwright install. Browser deps belong in the Docker image."
 fi
 
-# Local UAT deploy must pin the exact SHA (the script also refuses short/unpushed SHAs).
-if [[ "$cmd" =~ local-uat-deploy\.sh ]] && ! [[ "$cmd" =~ local-uat-deploy\.sh[[:space:]]+[\"\']?[0-9a-f]{40}([\"\'[:space:]]|$) ]]; then
-  block "local-uat-deploy.sh needs a full 40-char SHA argument. Use /uat-deploy."
-fi
-
-# Live tracker deploy (0185) must pin the exact SHA too.
-if [[ "$cmd" =~ live-deploy\.sh ]] && ! [[ "$cmd" =~ live-deploy\.sh[[:space:]]+[\"\']?[0-9a-f]{40}([\"\'[:space:]]|$) ]]; then
-  block "live-deploy.sh needs a full 40-char SHA argument, merged into dev, with owner confirmation."
+# UAT and live deploys must pin the exact SHA (the scripts also refuse short or unpushed SHAs,
+# and the live script refuses SHAs not merged into origin/dev). The command is split into
+# segments on ; & | and newlines. A segment that names a deploy script passes only if it
+# starts with a read-only tool (cat, grep, git, ...) or is `bash -n`, or if every mention of
+# the script is followed by a full 40-hex SHA. Anything else, including unknown wrappers, blocks.
+deploy_violation="$(DEPLOY_CMD="$cmd" python3 - <<'PY'
+import os, re
+cmd = os.environ["DEPLOY_CMD"]
+script = re.compile(r"(local-uat-deploy|live-deploy)\.sh")
+read_only = {"cat", "less", "more", "head", "tail", "grep", "rg", "sed", "awk", "wc", "ls",
+             "diff", "git", "gh", "file", "stat", "shellcheck"}
+for seg in re.split(r"&&|\|\||[;&|\n]", cmd):
+    if not script.search(seg):
+        continue
+    words = seg.split()
+    while words and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=\S*", words[0]):
+        words.pop(0)
+    first = words[0] if words else ""
+    substituted = "$(" in seg or "`" in seg or "<(" in seg
+    if not substituted and (first in read_only or (first in {"bash", "sh"} and len(words) > 1 and words[1] == "-n")):
+        continue
+    for m in script.finditer(seg):
+        arg = seg[m.end():].split(None, 1)
+        if not arg or not re.fullmatch(r"[\"']?[0-9a-f]{40}[\"']?", arg[0]):
+            print(m.group(0))
+            raise SystemExit
+PY
+)"
+if [[ -n "$deploy_violation" ]]; then
+  block "$deploy_violation needs a full 40-char SHA argument (live: merged into dev, with owner confirmation). Use /uat-deploy for UAT."
 fi
 
 # Superseded runner workflow (2026-11-05). Kept: dispatch must still pin the exact SHA.

@@ -9,7 +9,7 @@ Use this guide after the Docker runtime gate passes in `documentation/issues/000
 - The app image builds from the current checkout.
 - Migrations have been run explicitly.
 - Tests pass through the app service.
-- The local stack is running at `http://localhost:8000`.
+- The local stack is running at `http://localhost:8001`.
 - The host has enough free disk for a fresh image build and Playwright/browser layers.
 
 Commands:
@@ -42,7 +42,7 @@ Only run `down -v` against the isolated preflight project named above. Do not re
 Health check:
 
 ```bash
-curl -fsS http://localhost:8000/health
+curl -fsS http://localhost:8001/health
 ```
 
 Expected result:
@@ -67,7 +67,7 @@ Record results in `documentation/uat/YYYY-MM-DD-local-uat.md`.
 
 ### 1. First-Run Setup
 
-Open `http://localhost:8000/setup`.
+Open `http://localhost:8001/setup`.
 
 Steps:
 
@@ -87,7 +87,7 @@ Expected:
 Steps:
 
 1. Use the logout button.
-2. Open `http://localhost:8000/login`.
+2. Open `http://localhost:8001/login`.
 3. Log in with the admin credentials.
 
 Expected:
