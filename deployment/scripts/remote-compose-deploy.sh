@@ -250,7 +250,7 @@ target_run \
    export APP_HTTP_PORT='$app_http_port'
    export COMPOSE_PROJECT_NAME='$compose_project_name'
    if [ -n '$postgres_container_name' ]; then export POSTGRES_CONTAINER_NAME='$postgres_container_name'; fi
-   echo "Compose project: \${COMPOSE_PROJECT_NAME:-<default>}"
+   echo \"Compose project: \${COMPOSE_PROJECT_NAME:-<default>}\"
    export APP_ENVIRONMENT='$app_environment'
    export DEPLOYED_SHA='$expected_deploy_sha'
    export APP_DATA_DIR='$deploy_path'
