@@ -86,6 +86,32 @@ Rollback: redeploy the previous SHA. Migrations are forward-only, so a release t
 
 Never pass only `-p deployment` to compose by hand. Without `POSTGRES_CONTAINER_NAME=issue-tracker-postgres APP_HTTP_PORT=8000` as well, compose would resolve the dev defaults (port 8001, `issue-tracker-dev-postgres`) inside the live project.
 
+### Scheduled backups (issue 0186)
+
+The live stack runs a `db-backup` service (compose profile `backup`). `remote-compose-deploy.sh` enables that profile only when `DEPLOY_ENVIRONMENT=live`, so UAT and the dev stack never start it. The service runs `deployment/scripts/pg-dump-loop.sh` in `postgres:16-alpine` as uid 1000:
+- Every hour it checks whether a dump newer than 24 hours exists (`BACKUP_INTERVAL_SECONDS`). If none does, it writes `pg_dump -Fc` to `/home/akun/issue-tracker-live/backups/db/issue-tracker-<UTC stamp>.dump`.
+- It checks each dump with `pg_restore --list` before renaming it into place, then updates `backups/db/LAST_SUCCESS`.
+- A failed dump leaves no file behind and is retried an hour later.
+- Retention always keeps the 30 newest dumps (`BACKUP_KEEP_MIN`). Older dumps are deleted only once they are more than 35 days old (`BACKUP_RETENTION_DAYS`).
+
+This is in addition to the pre-migration dump that every deploy writes to `deploy-backups/<release>/`.
+
+Check it: `docker logs deployment-db-backup-1 --tail 5` and `cat /home/akun/issue-tracker-live/backups/db/LAST_SUCCESS`.
+
+Off-host copy: the owner's Kopia server snapshots `/home/akun/issue-tracker-live/backups/` and `deploy-backups/`. That is tracked outside this repo as WEA-3067. Until a Kopia restore has been proven, these dumps are local only.
+
+Restore drill, into a throwaway container and never into the live database:
+
+```bash
+docker run -d --rm --name it-restore-drill -e POSTGRES_PASSWORD=drill -e POSTGRES_USER=drill -e POSTGRES_DB=drill_test \
+  -v /home/akun/issue-tracker-live/backups/db:/backups:ro postgres:16-alpine
+docker exec it-restore-drill pg_restore --no-owner -U drill -d drill_test /backups/<dump file>
+# compare row counts for projects, issues, sprints, sprint_issues, issue_events against live, then:
+docker stop it-restore-drill
+```
+
+Restoring a dump into the live database is a destructive data operation: use `/data-refresh` with its `CONFIRM OVERWRITE` gate. Recorded drills: [`documentation/uat/2026-12-08-0186-restore-drill.md`](../uat/2026-12-08-0186-restore-drill.md).
+
 ### First cutover from the checkout (one time)
 
 Until the first `live-deploy.sh` run, the live tracker still runs from the original checkout `/home/akun/issue-tracker` (project `deployment`, bind-mounted `src/`, exports and backups under the checkout). Run the first live deploy promptly after merging 0185:
