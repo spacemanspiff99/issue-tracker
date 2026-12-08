@@ -49,9 +49,9 @@ Evidence (2026-11-17): `next_action`, `sprint.get`, and `issue.search` fail with
 Acceptance criteria:
 
 - [x] Every MCP tool declares typed parameters (int IDs, bool flags, int limits). The published tool schema shows `integer`/`boolean` where appropriate.
-- [ ] A test calls each read tool and each mutation tool through the FastMCP layer, with no direct `tools.*` calls, against PostgreSQL in an isolated compose project. It fails on the current code and passes after the fix. Partial (2026-11-17): a FastMCP-layer regression test asserts integer/boolean schemas and string-ID coercion. It fails before the fix and passes after, on SQLite. The PostgreSQL run is blocked by the `guard-destructive.sh` hook, which treats any PostgreSQL `TEST_DATABASE_URL` as a real tracker database. The owner must decide on a guard exception for throwaway compose databases.
+- [ ] A test calls each read tool and each mutation tool through the FastMCP layer, with no direct `tools.*` calls, against PostgreSQL in an isolated compose project. It fails on the current code and passes after the fix. Partial (2026-11-17): a FastMCP-layer regression test asserts integer/boolean schemas and string-ID coercion. It fails before the fix and passes after, on SQLite. The PostgreSQL run is blocked by the `guard-destructive.sh` hook, which treats any PostgreSQL `TEST_DATABASE_URL` as a real tracker database. The owner must decide on a guard exception for throwaway compose databases. Update (2026-12-08): PR #37 unblocked PostgreSQL. `tests/integration/test_mcp_tools.py` passes 12/12 on the throwaway `postgres-test` service. Still partial: the FastMCP layer checks schemas for every tool but only calls `issue.search` end to end. Calling every read and mutation tool through `mcp.call_tool` is a follow-up in `0195`.
 - [x] `project.list`, `next_action`, `sprint.get`, `issue.search`, and `issue.get` succeed against the live dev database from this Claude Code session.
-- [ ] `IT-4` checklist passes. Compact summaries stay the default.
+- [x] `IT-4` checklist passes (2026-12-08). Typed schemas: `test_registered_tools_publish_typed_schemas_and_coerce_string_ids`. Compact defaults and opt-in detail: `test_mcp_compact_outputs_do_not_dump_acceptance_criteria_by_default` and the other compact tests. Limit and filter: `test_registered_issue_search_forwards_arguments_by_keyword`. Logging goes to stderr only: `src/issue_tracker/logging.py` uses `StreamHandler(sys.stderr)`.
 
 ### `0182` Pre-triage backup (dropped)
 
@@ -94,10 +94,12 @@ Acceptance criteria:
 
 Recommendation: run the live tracker as a SHA-pinned stack built from `git archive <sha>`, reusing the guards in `local-uat-deploy.sh`. Keep the existing volume (no data move) and the `restart: unless-stopped` policy (merged in #41). Do day-to-day development in a separate compose project on another port, so editing code never changes the live tracker.
 
-- [ ] The live instance reports its deployed SHA (for example on `/health` or in a recorded deploy log), and the deploy refuses dirty or unpushed SHAs.
-- [ ] A dev stack can run tests and preflight without touching `issue_tracker_pgdata` or port `8000`.
-- [ ] The live stack survives a host reboot, and `/health` shows the database ok afterwards.
-- [ ] `IT-6` checklist passes.
+Done 2026-12-08: PRs #42 and #43 merged into `dev`. The live tracker runs `d657cc31836e67beffd619362fad31ffd145f08f`, deployed by `deployment/scripts/live-deploy.sh`. The tracker issue is closed with this evidence.
+
+- [x] The live instance reports its deployed SHA, and the deploy refuses dirty or unpushed SHAs. `/health` returns `{"ok":true,"database":"ok","deployed_sha":"d657cc3…"}`. The deploy builds from `git archive <sha>`, so a dirty tree never deploys. It refuses SHAs that are not merged into `origin/dev` or that predate `0185`.
+- [x] A dev stack can run tests and preflight without touching `issue_tracker_pgdata` or port `8000`. The dev stack uses compose project `issue_tracker_dev`, port `8001`, and container `issue-tracker-dev-postgres` with its own volume. The live tracker keeps project `deployment` and volume `deployment_issue_tracker_pgdata`.
+- [x] The live stack survives a host reboot, and `/health` shows the database ok afterwards. The host booted at 2026-12-07 17:20:02. `deployment-app-1` and `issue-tracker-postgres` (`restart: unless-stopped`) started at 17:20:09, and `/health` reported the database ok.
+- [x] `IT-6` checklist passes. On the live tracker, `alembic current` is `0004_cancelled_issue_status (head)`, which matches the repo head. Migrations run explicitly in the deploy, and the health check reports the SHA. The process is documented in `documentation/guides/deployment.md`.
 
 ### `0186` Backups and restore
 
@@ -226,4 +228,11 @@ Progress as of 2026-11-17:
 - `0201`: fixtures received for relay67 (57 lines) and weather-app (49 lines). matterhub is pending (its session was offline).
 - Follow-ups: `test_release_intake_sprint_assignment_and_board_filters` writes into the checkout's real `exports/`, so it should use a tmp dir. Add a unit test for `_alembic_revision` without `alembic_version`.
 
-Next: write the `0204` ADR and get it Opus-reviewed. Then Phase C (`0185`, `0186`, `0176`) and Phase D in fresh sessions, one layer per PR.
+Progress as of 2026-12-08:
+
+- `0185` done and closed in the tracker (see Phase C evidence). The live tracker runs `d657cc3`.
+- `0181` `IT-4` box ticked. The remaining FastMCP-layer gap moved to `0195`.
+- Tracker reconciled: issues with no branch or commits (`0187`–`0200`, `0202`–`0204`, `0144`, `0145`, `0152`) moved from in-progress back to backlog and stay in this sprint. `0186`, `0201` (fixtures received), and `0176` (verifying) stay in progress.
+- Leftover preflight volumes on the host (`it_fix_quote_*`, `it_review_43_*`, `it_wt_0185_*` pgdata) can be removed with owner confirmation.
+
+Remaining, in order: `0186` (local scheduled dumps now; off-host copy and restore drill blocked on Kopia WEA-3067), `0176`, then the `0204` ADR (Opus-reviewed) before `0190` and the rest of Phase D, Phase E, F0, and F. The sprint stays active.
