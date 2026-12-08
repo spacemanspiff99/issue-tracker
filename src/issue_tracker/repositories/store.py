@@ -94,6 +94,9 @@ class Repository:
         stmt = select(Issue).options(selectinload(Issue.category)).order_by(Issue.sequence).limit(limit)
         if project_id is not None:
             stmt = stmt.where(Issue.project_id == project_id)
+        else:
+            # Cross-project legacy search excludes Linear-mode issues until 0188 (ADR 0204).
+            stmt = stmt.where(Issue.team_id.is_(None))
         if status is not None:
             stmt = stmt.where(Issue.status == status)
         return list(self.session.scalars(stmt))
