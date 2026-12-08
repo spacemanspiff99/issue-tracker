@@ -254,8 +254,10 @@ target_run \
    export APP_ENVIRONMENT='$app_environment'
    export DEPLOYED_SHA='$expected_deploy_sha'
    export APP_DATA_DIR='$deploy_path'
-   mkdir -p '$deploy_path/exports' '$deploy_path/backups'
-   chmod u+rwx,g+rwx,o-rwx '$deploy_path/exports' '$deploy_path/backups'
+   mkdir -p '$deploy_path/exports' '$deploy_path/backups' '$deploy_path/backups/db'
+   chmod u+rwx,g+rwx,o-rwx '$deploy_path/exports' '$deploy_path/backups' '$deploy_path/backups/db'
+   # Scheduled dumps (0186) run only for the live tracker; UAT and dev do not start db-backup.
+   if [ '$deploy_environment' = 'live' ]; then export COMPOSE_PROFILES=backup; fi
    if [ '$deploy_environment' = 'prod' ]; then
      for required_name in APP_SECRET_KEY DATABASE_URL POSTGRES_PASSWORD; do
        case \"\$required_name\" in
