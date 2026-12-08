@@ -138,7 +138,7 @@ The weather-app trace (`scripts/linear.py`) and the relay67 trace (its own scrip
 - **Mirror the Linear MCP tool names** in a compat tool set, so agents that use the Linear MCP switch servers without changing prompts.
 - Every resolver calls the shared service layer. Web, GraphQL, and MCP never duplicate lifecycle logic.
 
-This is a `deep` architecture change touching schema, auth, and the API contract. Write it as an ADR in `documentation/architecture/` and have it Opus-reviewed before `0190` starts.
+This is a `deep` architecture change touching schema, auth, and the API contract. Write it as an ADR in `documentation/architecture/` and have it Opus-reviewed before `0190` starts. ADR: [`documentation/architecture/0204-linear-compatible-model.md`](../architecture/0204-linear-compatible-model.md), including the execution plan for the remaining sprint.
 
 | ID | Issue | Tier |
 |---|---|---|
