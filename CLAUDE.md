@@ -62,6 +62,14 @@ Use these project skills for high-risk or repeated workflows rather than improvi
 
 [`.claude/README.md`](.claude/README.md) indexes `.claude/` and documents vibecoding mirroring. Two read-only Opus agents back the review rules: `branch-integration-reviewer` (merges into `dev`) and `rule-change-reviewer` (guidance edits). Hooks: `guard-destructive.sh` (Bash; also requires a full SHA argument for the UAT and live deploy scripts), `guard-paths.sh` (blocks writes to env files and existing Alembic migrations), `stale_model_ids.sh` (warns on superseded model IDs at session start).
 
+### Command Batching
+
+Owner rule, 2026-12-08:
+
+- **Batch shell work.** Put each job (inspect, change, verify, clean up) in one script or one command block, with `set -euo pipefail`. Do not run a string of one-off commands. Split a job only where a later step depends on reading an earlier result, or where a guard or confirmation gate requires a stop.
+- **Commands for the owner.** When the owner has to run something, give one copy-pasteable block or script that does the whole job end to end. Do not give a list of separate commands.
+- **Guards still apply.** Batching never bypasses the guards below. Destructive steps, live deploys, and `CONFIRM OVERWRITE` gates still stop for confirmation, and each block says what it changes.
+
 ### Enforced Guards
 
 `.claude/settings.json` denies or asks before destructive commands, including volume removal, broad prune, `alembic downgrade`, force-push, `git reset --hard`, host Playwright installs, and `sudo`. A denied command is a STOP signal: explain the situation and ask the user. Never work around a guard.
