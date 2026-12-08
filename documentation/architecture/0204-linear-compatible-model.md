@@ -60,7 +60,10 @@ Status and workflow state are two separate dimensions. For example, live data ha
   | completed | done |
   | canceled, duplicate | cancelled |
 
-- `issueCreate` without `stateId` uses `teams.default_state_id`.
+- `issueCreate` without `stateId` uses `teams.default_state_id`. `issueCreate` without `projectId` is rejected, because every issue belongs to a project.
+- **Database checks (IT-1).** A CHECK constraint requires `team_id`, `number` and `state_id` to be either all NULL (legacy) or all set (Linear). The service layer also checks that an issue's team matches its project's team.
+- **Legacy views.** Until `0188`, legacy saved views, `next_action` and the existing MCP search exclude Linear projects. Otherwise they would show Linear issues as `needs-processing`, because their acceptance criteria are empty.
+- **Database guide.** `0190` updates `documentation/architecture/database.md` so the "close metadata is immutable" and "acceptance criteria are required" invariants apply to legacy projects only.
 - Seed for `WEA`, created in `0188`:
 
   | State | Type |
@@ -76,7 +79,7 @@ Status and workflow state are two separate dimensions. For example, live data ha
   | Duplicate | duplicate |
 
 **State transitions**
-- Moving into a `completed`, `canceled` or `duplicate` state sets `closed_at`, `completedAt` or `canceledAt`, and `closed_by` (the actor, see §5).
+- Moving into a `completed`, `canceled` or `duplicate` state sets `closed_at` and `closed_by` (the actor, see §5). GraphQL derives `completedAt` (completed type) and `canceledAt` (canceled or duplicate type) from `closed_at` and the state type, so no extra columns are needed.
 - Moving back to a non-terminal state (reopening) is allowed, as in Linear. It clears `closed_at` and `closed_by`.
 - Every transition writes an append-only `issue_events` row with the actor, the old state and the new state. That row, not the issue columns, is the immutable close record for Linear issues. The legacy rule that close metadata is immutable still applies to legacy issues.
 - `originating_llm` is not required for Linear issues.
@@ -110,7 +113,7 @@ These two columns are purely additive and don't change legacy behaviour.
 | `comments` | `uuid`, `issue_id`, `body`, `author_kind` (`user`, `api_key` or `bot`), `author_name`, `created_at`, `updated_at`. Order is `(created_at, id)`, newest first by default. Edits come from MCP `save_comment` with an id and are recorded in `issue_events`. There is no delete. **GraphQL author mapping:** `user` and `api_key` authors produce `user{id name displayName email:null}` with `botActor: null`. `bot` authors (for example the GitHub poller) produce `user: null` and `botActor{name}`. |
 | `issue_relations` | `uuid`, `issue_id`, `related_issue_id`, `type` (`blocks`, `related` or `duplicate`). Each `(issue_id, related_issue_id, type)` triple is unique, so a second create is an error, as in Linear. Both issues must be in the same team. `relations` lists the edges where the issue is the source; `inverseRelations` lists the edges where it is the target. `issueRelationDelete` removes the edge from both views. The cycle check covers `blocks` only. Legacy `issue_dependencies` and the `issue_add_dependency` MCP tool keep their current contract. |
 | `project_milestones` | `uuid`, `project_id`, `name`, `description`, `target_date`, `sort_order`. Names are unique per project and compared case-sensitively. Issues reference them through `milestone_id`. |
-| `initiatives`, `initiative_projects` | `uuid`, `team_id`, `name`, `description` (at most 255 characters, as in Linear), `content` (markdown), `status` (Planned, Active, Completed or Canceled), `target_date`. Initiatives are scoped to a team. Linking a project from another team is rejected, and linking a project twice succeeds without change. |
+| `initiatives`, `initiative_projects` | `uuid`, `team_id`, `name`, `description` (at most 255 characters, as in Linear), `content` (markdown), `status` (Proposed, Planned, Active, Completed or Canceled, matching `linear.py` `_INITIATIVE_STATUSES`), `target_date`. Initiatives are scoped to a team. Linking a project from another team is rejected, and linking a project twice succeeds without change. |
 | `uploads`, `attachments` | `uploads`: `uuid`, `team_id`, `filename`, `content_type`, `size`, `status` (pending or stored), `storage_path`, `created_at`. `attachments`: `uuid`, `issue_id`, `title`, and either `upload_uuid` or an external `url`. Asset URLs are built when they are rendered from `APP_BASE_URL`, never stored, so a later change of base URL (`0176`) cannot break them. |
 | `api_keys` | `uuid`, `name`, `team_id`, `prefix` (the first 8 characters), `key_hash` (a unique index on the SHA-256 hex digest), `created_at`, `last_used_at`, `revoked_at`. |
 
@@ -120,6 +123,11 @@ These two columns are purely additive and don't change legacy behaviour.
 - The library is `graphql-core` 3.2, a new runtime dependency installed by the Docker image build.
 - The schema is the committed SDL, using Linear's exact type, field, argument, input and variable types. That matters because graphql-core rejects a variable whose type differs from the one declared for its argument.
 - Resolvers are plain functions over the service layer. Fields that return lists are batch-loaded per request.
+
+**Scalar output**
+- A custom `Float` serializer emits whole-number values as JSON integers. So `priority`, `number`, `position` and `sortOrder` come back as `3` and `9001`, as Linear sends them, never `3.0`. `linear.py` prints `P{priority}`.
+- `DateTime` values are ISO 8601 UTC with milliseconds and `Z` (`2026-12-08T06:21:55.123Z`). `linear.py` sorts on the `updatedAt` string.
+- `0202` asserts both rules.
 
 **Ordering and pagination**
 - Every connection returns newest first by its `orderBy` field (default `createdAt`). `after` continues in that order.
@@ -132,7 +140,7 @@ These two columns are purely additive and don't change legacy behaviour.
 
 **Identifiers and URLs**
 - `issue(id)`, `team(id)` and `project(id)` accept a UUID or a key: `WEA-9001`, `WEA`, or an exact project name for projects.
-- An unknown id, or one from another team, is returned as an error with `extensions.code = "NOT_FOUND"` and `data: null`. Linear behaves the same way, and the scripts handle it: relay67 checks for a null issue, and `linear.py` exits on errors.
+- An unknown id, or one from another team, is returned as an error with `extensions.code = "NOT_FOUND"` and `data: null`. The scripts handle that: relay67 checks for a null issue, and `linear.py` exits on errors. This is believed to match Linear but has not been checked. `0203` confirms it against Linear, and the `0202` expectations for relay67 trace lines 9 and 20 are written as this error.
 - `Issue.url` is `{APP_BASE_URL}/i/{identifier}`. A comment URL is that plus `#comment-{uuid}`. The `/i/{identifier}` web route redirects to the issue page and is added in `0197`.
 
 **Authentication**
@@ -165,6 +173,7 @@ These two columns are purely additive and don't change legacy behaviour.
   - Requires the signed `Content-Type`.
   - Streams to disk while enforcing the signed size, and rejects the upload on any mismatch.
   - Rejects an upload whose status is no longer `pending`, so each URL works once.
+- `attachmentCreate` with one of this tracker's own asset URLs checks that the upload's team matches the issue's team. External URLs are stored as given.
 - Files go under `UPLOAD_DIR`, a path on a named volume that the backups include (`0186`/`0196`).
 - `GET /assets/…` requires a web session or an API key from the upload's team. Responses carry `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'`. Images are served inline; PDFs are served with `Content-Disposition: attachment`.
 - The uvicorn access log stays off (`--no-access-log`, `deployment/Dockerfile`). The request log records the route template, never the query string, so `sig` values are not logged.
@@ -192,6 +201,7 @@ These tools are registered next to the existing tools and use Linear MCP names a
 | `save_milestone` | `project`, `name`, `description?`, `id?` | `{id,name}` |
 
 - **`save_issue.patch`.** The meaning of the Linear MCP `patch` argument is not recorded in the traces, so `0200` first captures the exact Linear MCP tool schemas from a relay67 session. That is listed as an owner/session step. Until then, `patch` returns an "unsupported argument" error and is never applied loosely.
+- `get_issue` and `list_issues` accept `fields`, which narrows the output to the listed keys. `list_issues` accepts `includeArchived` and ignores it, since nothing is archived. Prompts that pass either argument keep working (relay67 trace lines 49 and 50).
 - **Out of scope:** `get_initiative` and `list_release_pipelines`, each used once.
 - `save_milestone` uses `MilestoneService.create` and `update`. GraphQL has no milestone mutation because no trace uses one.
 
@@ -199,7 +209,8 @@ These tools are registered next to the existing tools and use Linear MCP names a
 
 **Live `APP_SECRET_KEY`**
 - The live tracker currently runs with the committed default `APP_SECRET_KEY`, so session cookies can be forged today. Before the first live deploy that includes `0187` or `0196`, the owner sets a random secret in `/home/akun/issue-tracker-live/live.env`. Changing it logs everyone out once.
-- The app refuses to create API keys or upload URLs while the secret is the default, and `/health` reports `"secret": "default"`.
+- The app refuses to create API keys or upload URLs while the secret is the default, and logs a warning at startup. `/health` stays unauthenticated and does not report the secret's state.
+- This is filed now as an urgent owner item. It does not wait for step 6, because session cookies can be forged today.
 - The signing key for uploads is derived from the secret, never used directly.
 
 **HTTPS**
@@ -259,7 +270,7 @@ GraphQL (`src/issue_tracker/graphql/`), the MCP compat tools (`mcp/linear_compat
 | 7 | Live deploy, then the first scheduled dump is recorded (`0186`) | 6 | — |
 | 8 | **Owner:** `0176` HTTPS, or recorded acceptance of LAN HTTP; GitHub token for `0199`; matterhub traces (`0201`) | 7 | — |
 | 9 | `0198` endpoint overrides, `0203` live acceptance (each repo's session), `0199` GitHub poller | 8 | Per repo |
-| 10 | `0189` relay67 pilot sprint and the owner's MVP decision | 9 | — |
+| 10 | `0189` relay67 pilot sprint and the owner's MVP decision. Before it, `0202` is re-run with the matterhub traces, or the owner waives matterhub. | 9 | — |
 
 Owner-blocked steps:
 

@@ -6,6 +6,9 @@
 # validation (an errors[] entry), never silently ignored. Changing this file changes the
 # contract: update the ADR and the replay fixtures (0202) in the same PR.
 #
+# Output scalars: Float values that are whole numbers serialize as JSON integers (priority 3,
+# number 9001), as Linear sends them. DateTime is ISO 8601 UTC with milliseconds and Z.
+#
 # Every connection returns newest first by its orderBy field (default createdAt), as Linear
 # does: `comments(first: 3)` is the three newest comments. `after` continues in that order.
 
