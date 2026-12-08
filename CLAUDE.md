@@ -66,8 +66,11 @@ Use these project skills for high-risk or repeated workflows rather than improvi
 
 Owner rule, 2026-12-08:
 
-- **Batch shell work.** Put each job (inspect, change, verify, clean up) in one script or one command block, with `set -euo pipefail`. Do not run a string of one-off commands. Split a job only where a later step depends on reading an earlier result, or where a guard or confirmation gate requires a stop.
-- **Commands for the owner.** When the owner has to run something, give one copy-pasteable block or script that does the whole job end to end. Do not give a list of separate commands.
+- **Batch shell work.** Run each job as one inline command block (`set -euo pipefail` at the top), not a string of one-off commands.
+  - Split a job only where a later step depends on reading an earlier result, or where a guard or confirmation gate requires a stop.
+  - When inspecting decides what to change, run the inspection as its own block first ("Debug from evidence first", `AGENTS.md`).
+- **Keep your own commands visible to the guards.** Write your blocks inline in the Bash command, using a heredoc inside the command if needed. Never write a shell script file and run it by path to batch your own work: `guard-destructive.sh` and the `settings.json` deny and ask rules see only the command string, so they would not see what the script does.
+- **Commands for the owner.** When the owner has to run something, give one copy-pasteable block that does the whole job end to end. Do not give a list of separate commands. Wrap the block so a failure cannot close the owner's terminal or SSH session: `bash -euo pipefail <<'EOF'` … `EOF`, or a subshell `( set -euo pipefail; … )`.
 - **Guards still apply.** Batching never bypasses the guards below. Destructive steps, live deploys, and `CONFIRM OVERWRITE` gates still stop for confirmation, and each block says what it changes.
 
 ### Enforced Guards
