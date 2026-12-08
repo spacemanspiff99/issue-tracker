@@ -1,0 +1,451 @@
+# Linear-compatible GraphQL subset served at POST /graphql (ADR 0204, issue 0197).
+#
+# This SDL is the contract. Type, field, argument and input names and types follow Linear's
+# public schema, restricted to what tests/fixtures/linear_traces/*.jsonl and
+# vibecoding/scripts/linear.py actually send. Anything not declared here is rejected by
+# validation (an errors[] entry), never silently ignored. Changing this file changes the
+# contract: update the ADR and the replay fixtures (0202) in the same PR.
+#
+# Every connection returns newest first by its orderBy field (default createdAt), as Linear
+# does: `comments(first: 3)` is the three newest comments. `after` continues in that order.
+
+scalar DateTime
+scalar TimelessDate
+scalar DateTimeOrDuration
+
+type Query {
+  viewer: User!
+  teams(first: Int, after: String): TeamConnection!
+  team(id: String!): Team!
+  projects(first: Int, after: String, filter: ProjectFilter): ProjectConnection!
+  project(id: String!): Project!
+  issues(first: Int, after: String, filter: IssueFilter, orderBy: PaginationOrderBy): IssueConnection!
+  issue(id: String!): Issue!
+  initiatives(first: Int, after: String): InitiativeConnection!
+  initiative(id: String!): Initiative!
+}
+
+type Mutation {
+  issueCreate(input: IssueCreateInput!): IssuePayload!
+  issueUpdate(id: String!, input: IssueUpdateInput!): IssuePayload!
+  commentCreate(input: CommentCreateInput!): CommentPayload!
+  issueLabelCreate(input: IssueLabelCreateInput!): IssueLabelPayload!
+  issueRelationCreate(input: IssueRelationCreateInput!): IssueRelationPayload!
+  issueRelationDelete(id: String!): DeletePayload!
+  fileUpload(contentType: String!, filename: String!, size: Int!): UploadPayload!
+  attachmentCreate(input: AttachmentCreateInput!): AttachmentPayload!
+  initiativeCreate(input: InitiativeCreateInput!): InitiativePayload!
+  initiativeUpdate(id: String!, input: InitiativeUpdateInput!): InitiativePayload!
+  initiativeToProjectCreate(input: InitiativeToProjectCreateInput!): InitiativeToProjectPayload!
+}
+
+enum PaginationOrderBy {
+  createdAt
+  updatedAt
+}
+
+type PageInfo {
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
+  endCursor: String
+}
+
+type User {
+  id: ID!
+  name: String!
+  displayName: String!
+  email: String
+}
+
+type ActorBot {
+  id: ID
+  name: String
+}
+
+type Team {
+  id: ID!
+  key: String!
+  name: String!
+  issueEstimationType: String!
+  states(first: Int, after: String): WorkflowStateConnection!
+  labels(first: Int, after: String): IssueLabelConnection!
+  projects(first: Int, after: String): ProjectConnection!
+}
+
+type TeamConnection {
+  nodes: [Team!]!
+  pageInfo: PageInfo!
+}
+
+type WorkflowState {
+  id: ID!
+  name: String!
+  type: String!
+  position: Float!
+  color: String!
+  team: Team!
+}
+
+type WorkflowStateConnection {
+  nodes: [WorkflowState!]!
+  pageInfo: PageInfo!
+}
+
+type IssueLabel {
+  id: ID!
+  name: String!
+  color: String!
+  description: String
+}
+
+type IssueLabelConnection {
+  nodes: [IssueLabel!]!
+  pageInfo: PageInfo!
+}
+
+type Project {
+  id: ID!
+  name: String!
+  description: String!
+  state: String!
+  url: String!
+  teams(first: Int, after: String): TeamConnection!
+  issues(first: Int, after: String, filter: IssueFilter, orderBy: PaginationOrderBy): IssueConnection!
+  projectMilestones(first: Int, after: String): ProjectMilestoneConnection!
+}
+
+type ProjectConnection {
+  nodes: [Project!]!
+  pageInfo: PageInfo!
+}
+
+type ProjectMilestone {
+  id: ID!
+  name: String!
+  description: String
+  targetDate: TimelessDate
+  project: Project!
+}
+
+type ProjectMilestoneConnection {
+  nodes: [ProjectMilestone!]!
+  pageInfo: PageInfo!
+}
+
+type Issue {
+  id: ID!
+  identifier: String!
+  number: Float!
+  title: String!
+  description: String
+  url: String!
+  priority: Float!
+  priorityLabel: String!
+  sortOrder: Float!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  completedAt: DateTime
+  canceledAt: DateTime
+  state: WorkflowState!
+  team: Team!
+  project: Project
+  projectMilestone: ProjectMilestone
+  parent: Issue
+  children(first: Int, after: String): IssueConnection!
+  labels(first: Int, after: String): IssueLabelConnection!
+  comments(first: Int, after: String, orderBy: PaginationOrderBy): CommentConnection!
+  relations(first: Int, after: String): IssueRelationConnection!
+  inverseRelations(first: Int, after: String): IssueRelationConnection!
+  attachments(first: Int, after: String): AttachmentConnection!
+}
+
+type IssueConnection {
+  nodes: [Issue!]!
+  pageInfo: PageInfo!
+}
+
+type Comment {
+  id: ID!
+  body: String!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  url: String!
+  user: User
+  botActor: ActorBot
+  issue: Issue!
+}
+
+type CommentConnection {
+  nodes: [Comment!]!
+  pageInfo: PageInfo!
+}
+
+enum IssueRelationType {
+  blocks
+  duplicate
+  related
+}
+
+type IssueRelation {
+  id: ID!
+  type: String!
+  issue: Issue!
+  relatedIssue: Issue!
+}
+
+type IssueRelationConnection {
+  nodes: [IssueRelation!]!
+  pageInfo: PageInfo!
+}
+
+type Attachment {
+  id: ID!
+  title: String!
+  url: String!
+}
+
+type AttachmentConnection {
+  nodes: [Attachment!]!
+  pageInfo: PageInfo!
+}
+
+type Initiative {
+  id: ID!
+  name: String!
+  description: String
+  content: String
+  status: String!
+  targetDate: TimelessDate
+  url: String!
+  projects(first: Int, after: String): ProjectConnection!
+}
+
+type InitiativeConnection {
+  nodes: [Initiative!]!
+  pageInfo: PageInfo!
+}
+
+# ---- filters -------------------------------------------------------------------------------
+
+input StringComparator {
+  eq: String
+  neq: String
+  in: [String!]
+  nin: [String!]
+  startsWith: String
+  eqIgnoreCase: String
+}
+
+input NullableStringComparator {
+  eq: String
+  neq: String
+  in: [String!]
+  nin: [String!]
+  startsWith: String
+  null: Boolean
+}
+
+input IDComparator {
+  eq: ID
+  neq: ID
+  in: [ID!]
+  nin: [ID!]
+}
+
+input NumberComparator {
+  eq: Float
+  in: [Float!]
+}
+
+input NullableNumberComparator {
+  eq: Float
+  in: [Float!]
+  nin: [Float!]
+  null: Boolean
+}
+
+input DateComparator {
+  gte: DateTimeOrDuration
+  gt: DateTimeOrDuration
+  lte: DateTimeOrDuration
+  lt: DateTimeOrDuration
+}
+
+input TeamFilter {
+  id: IDComparator
+  key: StringComparator
+}
+
+input WorkflowStateFilter {
+  name: StringComparator
+  type: StringComparator
+}
+
+input IssueLabelCollectionFilter {
+  name: StringComparator
+}
+
+input NullableProjectFilter {
+  id: IDComparator
+  name: StringComparator
+}
+
+input NullableIssueFilter {
+  id: IDComparator
+  null: Boolean
+}
+
+input NullableProjectMilestoneFilter {
+  id: IDComparator
+  name: NullableStringComparator
+}
+
+input ProjectFilter {
+  id: IDComparator
+  name: StringComparator
+}
+
+input IssueFilter {
+  id: IDComparator
+  team: TeamFilter
+  number: NumberComparator
+  title: StringComparator
+  priority: NullableNumberComparator
+  state: WorkflowStateFilter
+  labels: IssueLabelCollectionFilter
+  project: NullableProjectFilter
+  parent: NullableIssueFilter
+  projectMilestone: NullableProjectMilestoneFilter
+  updatedAt: DateComparator
+  createdAt: DateComparator
+}
+
+# ---- mutation inputs and payloads ------------------------------------------------------------
+
+input IssueCreateInput {
+  teamId: String!
+  projectId: String
+  title: String
+  description: String
+  priority: Int
+  stateId: String
+  labelIds: [String!]
+  parentId: String
+  projectMilestoneId: String
+  sortOrder: Float   # accepted and ignored on create, as Linear does
+  estimate: Int      # accepted and ignored: teams report issueEstimationType "notUsed"
+}
+
+input IssueUpdateInput {
+  title: String
+  description: String
+  priority: Int
+  stateId: String
+  labelIds: [String!]
+  parentId: String   # explicit null clears the parent
+  projectMilestoneId: String
+  sortOrder: Float
+}
+
+input CommentCreateInput {
+  issueId: String!
+  body: String
+}
+
+input IssueLabelCreateInput {
+  teamId: String
+  name: String!
+  color: String
+  description: String
+}
+
+input IssueRelationCreateInput {
+  issueId: String!
+  relatedIssueId: String!
+  type: IssueRelationType!
+}
+
+input AttachmentCreateInput {
+  issueId: String!
+  url: String!
+  title: String!
+}
+
+input InitiativeCreateInput {
+  name: String!
+  description: String
+  content: String
+  status: String
+  targetDate: TimelessDate
+}
+
+input InitiativeUpdateInput {
+  name: String
+  description: String
+  content: String
+  status: String
+  targetDate: TimelessDate
+}
+
+input InitiativeToProjectCreateInput {
+  initiativeId: String!
+  projectId: String!
+}
+
+type IssuePayload {
+  success: Boolean!
+  issue: Issue
+}
+
+type CommentPayload {
+  success: Boolean!
+  comment: Comment
+}
+
+type IssueLabelPayload {
+  success: Boolean!
+  issueLabel: IssueLabel
+}
+
+type IssueRelationPayload {
+  success: Boolean!
+  issueRelation: IssueRelation
+}
+
+type DeletePayload {
+  success: Boolean!
+}
+
+type UploadFileHeader {
+  key: String!
+  value: String!
+}
+
+type UploadFile {
+  uploadUrl: String!
+  assetUrl: String!
+  contentType: String!
+  filename: String!
+  size: Int!
+  headers: [UploadFileHeader!]!
+}
+
+type UploadPayload {
+  success: Boolean!
+  uploadFile: UploadFile
+}
+
+type AttachmentPayload {
+  success: Boolean!
+  attachment: Attachment
+}
+
+type InitiativePayload {
+  success: Boolean!
+  initiative: Initiative
+}
+
+type InitiativeToProjectPayload {
+  success: Boolean!
+}
