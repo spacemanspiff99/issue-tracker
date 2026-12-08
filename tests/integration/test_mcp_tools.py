@@ -180,6 +180,70 @@ def test_mcp_backup_rule_and_prompt_contracts_are_compact(session):
     assert "next" in next_actions
 
 
+def test_every_registered_tool_runs_through_fastmcp_with_string_ids(engine, session):
+    """Issue 0195 (0181 follow-up): call every read and mutation tool through FastMCP.
+
+    IDs and flags are sent as strings, as some MCP clients do, so PostgreSQL runs
+    (TEST_DATABASE_URL on postgres-test) catch integer = varchar coercion bugs. The final
+    assertion fails when a new tool is registered without being exercised here.
+    """
+    project = ProjectService(session).create_project("Tracker")
+    guidance = GuidanceSyncService(session)
+    source = guidance.configure_source(project.id, "Tracker", "local", ["AGENTS.md"])
+    drift = guidance.classify_drift(project.id, "AGENTS.md", source_id=source.id, left_hash="a", right_hash="b")
+    session.commit()
+    pid = str(project.id)
+    mcp = _registered_server(engine)
+    called: set[str] = set()
+
+    def call(name, arguments):
+        called.add(name)
+        return _call(mcp, name, arguments)
+
+    assert [p["name"] for p in call("project.list", {})["projects"]] == ["Tracker"]
+    blocker = call("issue.create", {"project_id": pid, "title": "Blocker", "acceptance_criteria": "- [ ] a"})
+    blocked = call("issue.create", {"project_id": pid, "title": "Blocked", "acceptance_criteria": "- [ ] b"})
+    blocker_id, blocked_id = str(blocker["issue"]["id"]), str(blocked["issue"]["id"])
+    full = call("issue.get", {"issue_id": blocker_id, "include_full": "true"})
+    assert "acceptance_criteria" in full["issue"]
+    assert len(call("issue.search", {"project_id": pid, "limit": "5"})["issues"]) == 2
+    dependency = call("issue.add_dependency", {"blocker_issue_id": blocker_id, "blocked_issue_id": blocked_id})
+    assert dependency["dependency"]["status"] == "created"
+    sprint = call("sprint.create", {"project_id": pid, "goal": "Ship"})
+    sprint_id = str(sprint["sprint"]["id"])
+    assert call("sprint.add_issue", {"sprint_id": sprint_id, "issue_id": blocker_id})["sprint_issue"]["issue_id"]
+    assert [i["id"] for i in call("sprint.get", {"sprint_id": sprint_id})["issues"]] == [int(blocker_id)]
+    assert "categories" in call("category.list", {"project_id": pid})
+    assert "project_id" in call("next_action", {"project_id": pid})
+    closed = call(
+        "issue.update_status",
+        {"issue_id": blocker_id, "status": "done", "originating_llm": "test", "closed_by": "pytest"},
+    )
+    assert closed["closed_at"]
+    assert call("guidance_sync.health", {"project_id": pid})["open_drift"] == 1
+    assert len(call("guidance_sync.drift_list", {"project_id": pid, "limit": "5"})["drifts"]) == 1
+    proposal = call(
+        "guidance_sync.create_proposal",
+        {
+            "project_id": pid,
+            "drift_id": str(drift.id),
+            "action": "merge-needed",
+            "issue_id": blocked_id,
+            "owner": "pytest",
+            "verification_command": "python -m pytest",
+        },
+    )
+    assert proposal["proposal"]["status"] == "draft"
+    assert call("backup.health", {"project_id": pid})["status"] in {"missing", "verified", "invalid"}
+    assert call("backup.vibecoding_plan", {"project_id": pid})["latest"]
+    assert call("backup.artifact_check", {"artifact_names": ["exports/x.json"]})["status"] in {"blocked", "ready"}
+    assert "rules" in call("rule.resolve", {"project_types": ["fastapi-jinja-postgres"]})
+    assert "status" in call("prompt.lint", {"prompt_text": "# P\n", "project_types": ["fastapi-jinja-postgres"]})
+    assert "next" in call("sync.next_actions", {"project_types": ["fastapi-jinja-postgres"]})
+
+    assert called == set(server.smoke()["tools"])
+
+
 def test_mcp_smoke_lists_expected_tools():
     result = server.smoke()
 
