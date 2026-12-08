@@ -328,7 +328,11 @@ def test_saved_views_search_backlog_board_and_inline_updates(engine):
     assert reorder.status_code == 303
 
 
-def test_release_intake_sprint_assignment_and_board_filters(engine):
+def test_release_intake_sprint_assignment_and_board_filters(engine, tmp_path, monkeypatch):
+    # Voice intake writes audio under exports/; keep it out of the checkout (issue 0195).
+    from issue_tracker.web import app as web_app
+
+    monkeypatch.setattr(web_app, "VOICE_UPLOAD_ROOT", tmp_path / "voice-feedback")
     client, maker = make_client(engine)
     client.post("/setup", data={"username": "admin", "password": "secret"})
     project = client.post("/projects", data={"name": "Tracker", "repo_url": ""}, follow_redirects=False)
