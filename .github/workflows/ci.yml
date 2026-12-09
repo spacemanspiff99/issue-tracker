@@ -173,8 +173,13 @@ jobs:
       - name: Create kind cluster
         run: |
           kind create cluster --name it-ci --wait 180s
-          docker pull postgres:16.15
-          kind load docker-image --name it-ci "$IMAGE" postgres:16.15
+          kind load docker-image --name it-ci "$IMAGE"
+          # postgres is a multi-arch image; Docker's containerd store pulls only this
+          # platform's layers, so `kind load docker-image` fails on the missing ones.
+          # Save just linux/amd64 and load that archive instead.
+          docker pull --platform linux/amd64 postgres:16.15
+          docker save --platform linux/amd64 -o "$RUNNER_TEMP/postgres.tar" postgres:16.15
+          kind load image-archive --name it-ci "$RUNNER_TEMP/postgres.tar"
       - name: Deploy uat overlay (backup -> migrate -> rollout -> /health -> e2e)
         run: bash deployment/k8s/tests/kind-smoke.sh "$IMAGE" "${{ github.sha }}"
       - name: Upload e2e screenshots
