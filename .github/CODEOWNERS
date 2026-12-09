@@ -1,0 +1,12 @@
+# Managed by spacemanspiff99/vibecoding baseline v2 (module repo-hygiene). Edit it there and run scripts/baseline_sync.py; a local edit is overwritten.
+#
+# Every file needs the owner's review when GitHub enforces it. These repos are
+# private on GitHub's free plan, so GitHub does not enforce it (branch
+# protection returns HTTP 403). Until then this file documents ownership, and
+# the pr-merge skill's AI reviewer plus green checks are the gate.
+* @spacemanspiff99
+
+# CI and agent permissions get extra scrutiny: pr_tier.py makes them risky.
+.github/workflows/ @spacemanspiff99
+.claude/settings.json @spacemanspiff99
+.claude/hooks/ @spacemanspiff99
