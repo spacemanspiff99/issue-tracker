@@ -1,0 +1,16 @@
+{
+  "normal_review_model": "sonnet",
+  "trivial": [
+    "^[^/]+\\.md$",
+    "^(docs|documentation)/.*\\.(md|png|jpg|svg)$",
+    "^\\.claude/(rules|skills|agents)/.*\\.md$",
+    "^\\.github/(CODEOWNERS|pull_request_template\\.md)$"
+  ],
+  "risky": [
+    "^alembic/",
+    "migrations/",
+    "auth",
+    "^docker-compose",
+    "Dockerfile"
+  ]
+}
