@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Managed by spacemanspiff99/vibecoding baseline v2 (module guard-hook). Edit it there and run scripts/baseline_sync.py; a local edit is overwritten.
+# Managed by spacemanspiff99/vibecoding baseline v2 (guard-hook). Edit it there.
 """PreToolUse guard for Bash: a backstop for the git rules in CLAUDE.md.
 
 - deny: force-push (-f, clusters such as -uf, --force*, +refspec), --mirror,
@@ -28,7 +28,7 @@ import sys
 
 PROD_BRANCH = "main"
 SHARED_BRANCHES = ['main']
-AUTO_MERGE_PROD = True
+AUTO_MERGE_PROD = False
 DENY_PROD_PUSH = False
 
 SEPARATORS = {";", "&&", "||", "|", "&"}
@@ -74,8 +74,11 @@ def check_push(args: list[str]) -> tuple[str, str] | None:
         or (re.fullmatch(r"-[a-zA-Z]+", a) and "f" in a)
         for a in flags
     ) or any(r.startswith("+") for r in refspecs)
-    delete = "--delete" in flags or any(re.fullmatch(r"-[a-zA-Z]*d[a-zA-Z]*", a) for a in flags) \
+    delete = (
+        "--delete" in flags
+        or any(re.fullmatch(r"-[a-zA-Z]*d[a-zA-Z]*", a) for a in flags)
         or any(r.startswith(":") for r in refspecs)
+    )
     if "--mirror" in flags:
         return "deny", "git push --mirror rewrites every shared branch"
     targets = [r.lstrip("+").split(":")[-1] for r in refspecs]
@@ -86,8 +89,13 @@ def check_push(args: list[str]) -> tuple[str, str] | None:
         hit = [t for t in targets if is_shared(t) or t in {"HEAD", "@"}]
         if hit:
             return "deny", f"{what} of shared branch {', '.join(hit)}"
-    if DENY_PROD_PUSH and any(t.removeprefix("refs/heads/") == PROD_BRANCH for t in targets):
-        return "deny", f"direct push to {PROD_BRANCH}; production changes go through a PR the owner approves"
+    if DENY_PROD_PUSH and any(
+        t.removeprefix("refs/heads/") == PROD_BRANCH for t in targets
+    ):
+        return "deny", (
+            f"direct push to {PROD_BRANCH}; production changes go through a PR "
+            "the owner approves"
+        )
     return None
 
 

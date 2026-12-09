@@ -1,4 +1,4 @@
-<!-- Managed by spacemanspiff99/vibecoding baseline v2 (module repo-hygiene). Edit it there and run scripts/baseline_sync.py; a local edit is overwritten. -->
+<!-- Managed by spacemanspiff99/vibecoding baseline v2 (repo-hygiene). Edit it there. -->
 ## What changes
 
 Before:

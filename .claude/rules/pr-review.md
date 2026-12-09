@@ -1,4 +1,4 @@
-<!-- Managed by spacemanspiff99/vibecoding baseline v2 (module pr-review). Edit it there and run scripts/baseline_sync.py; a local edit is overwritten. -->
+<!-- Managed by spacemanspiff99/vibecoding baseline v2 (pr-review). Edit it there. -->
 # Pull requests: review and merge them yourself
 
 Whenever you open a pull request into `main`, run the

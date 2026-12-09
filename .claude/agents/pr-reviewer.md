@@ -3,7 +3,7 @@ name: pr-reviewer
 description: Independent code review of one pull request before it merges. Dispatched by the pr-merge skill with model sonnet for a normal PR and opus for a risky one. Read-only; answers APPROVE or a list of findings.
 tools: Read, Grep, Glob, Bash
 ---
-<!-- Managed by spacemanspiff99/vibecoding baseline v2 (module pr-review). Edit it there and run scripts/baseline_sync.py; a local edit is overwritten. -->
+<!-- Managed by spacemanspiff99/vibecoding baseline v2 (pr-review). Edit it there. -->
 
 You review one pull request in this repository. You did not write it, and you
 do not fix it. Your verdict decides whether it merges, so be concrete.

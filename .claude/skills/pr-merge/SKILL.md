@@ -2,7 +2,7 @@
 name: pr-merge
 description: Review and merge your own pull request automatically, with a Sonnet or Opus reviewer chosen by the PR's risk, without asking the owner. Use every time you open a pull request, before you hand a PR to the owner, and whenever the owner says they should not review or merge PRs.
 ---
-<!-- Managed by spacemanspiff99/vibecoding baseline v2 (module pr-review). Edit it there and run scripts/baseline_sync.py; a local edit is overwritten. -->
+<!-- Managed by spacemanspiff99/vibecoding baseline v2 (pr-review). Edit it there. -->
 
 # Review and merge your own PRs
 
@@ -30,7 +30,7 @@ not ask "should I merge?". Follow these steps every time, in order.
 5. **Wait for green checks:** `gh pr checks <PR number> --watch`. A skipped check
    is not a failed one; a missing required check is. Never merge over a red check.
 6. **Check the target, then merge.** Run `gh pr view <PR number> --json baseRefName`.
-   If it is `main` and the tier is `risky`, stop: that waits for the owner. A `trivial` or `normal` PR into `main` merges like any other, because `main` is this repo's only branch. Otherwise
+   If it is `main`, stop: that waits for the owner. Otherwise
    `gh pr merge <PR number> --merge --delete-branch`.
 7. **Record and report.** Leave the reviewer's verdict as a PR comment, then
    report in one line: the PR link, its tier, the reviewer model and verdict,
@@ -38,7 +38,7 @@ not ask "should I merge?". Follow these steps every time, in order.
 
 ## What still waits for the owner
 
-Merging a `risky` PR into `main`, tags and releases, any deploy, shared-environment
+Merging into `main`, tags and releases, any deploy, shared-environment
 migrations, secrets, `.claude/settings.json`, permission and hook changes, and
 branch-protection or repository-setting edits. Open the PR, run the review,
 and state plainly that the owner's approval is the one missing step.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Managed by spacemanspiff99/vibecoding baseline v2 (module pr-review). Edit it there and run scripts/baseline_sync.py; a local edit is overwritten.
+# Managed by spacemanspiff99/vibecoding baseline v2 (pr-review). Edit it there.
 """Decide how much review a pull request needs, from the files it changes.
 
 Usage:
@@ -74,15 +74,23 @@ def action(tier: str, config: dict) -> str:
     model = config.get("normal_review_model", "sonnet")
     return {
         "trivial": "CI only. No reviewer agent. Merge when checks are green.",
-        "normal": f"One `pr-reviewer` on `{model}`. Fix findings, then merge when it approves and checks are green.",
-        "risky": "One `pr-reviewer` on `opus` at `medium` effort, plus the checks CLAUDE.md lists for the touched area. "
-                 "Merge only when it approves and checks are green. Production promotion, tags and deploys still wait for the owner.",
+        "normal": (
+            f"One `pr-reviewer` on `{model}`. Fix findings, then merge when it "
+            "approves and checks are green."
+        ),
+        "risky": (
+            "One `pr-reviewer` on `opus` at `medium` effort, plus the checks "
+            "CLAUDE.md lists for the touched area. Merge only when it approves "
+            "and checks are green. Production promotion, tags and deploys still "
+            "wait for the owner."
+        ),
     }[tier]
 
 
 def changed_files(pr: str) -> list[str]:
     out = subprocess.run(
-        ["gh", "pr", "diff", pr, "--name-only"], capture_output=True, text=True, check=False
+        ["gh", "pr", "diff", pr, "--name-only"],
+        capture_output=True, text=True, check=False,
     )
     if out.returncode != 0:
         print(f"could not read PR {pr}: {out.stderr.strip()}", file=sys.stderr)
