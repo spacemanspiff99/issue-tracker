@@ -5,10 +5,17 @@ from os import getenv
 
 from pydantic import BaseModel
 
+DEFAULT_SECRET_KEY = "dev-secret-change-me"
+
+
+def secret_is_default(secret: str | None) -> bool:
+    """True when APP_SECRET_KEY is unset, empty or the committed default (ADR 0204 §7)."""
+    return not secret or secret == DEFAULT_SECRET_KEY
+
 
 class Settings(BaseModel):
     database_url: str = "sqlite+pysqlite:///:memory:"
-    app_secret_key: str = "dev-secret-change-me"
+    app_secret_key: str = DEFAULT_SECRET_KEY
     app_base_url: str = "http://localhost:8000"
     admin_username: str = "admin"
     admin_initial_password: str | None = None

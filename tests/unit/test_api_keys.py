@@ -1,0 +1,103 @@
+"""Team-scoped API keys (ADR 0204, issue 0187; IT-5)."""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+
+import pytest
+
+from issue_tracker.config import DEFAULT_SECRET_KEY, secret_is_default
+from issue_tracker.domain.models import ApiKey
+from issue_tracker.services.api_keys import ApiKeyService, parse_authorization
+from issue_tracker.services.recovery_bundle import RecoveryBundleService
+from issue_tracker.services.teams import WEA_STATES, TeamService
+from issue_tracker.services.tracker import DomainError
+
+SECRET = "a-random-test-secret-0123456789abcdef"
+
+
+@pytest.fixture
+def team(session):
+    return TeamService(session).create_team("WEA", "Weather", WEA_STATES, "Pending", next_number=9001)
+
+
+def test_create_returns_plaintext_once_and_stores_only_the_digest(session, team):
+    created = ApiKeyService(session, SECRET).create(team.id, "relay67")
+
+    assert created.plaintext.startswith("it_api_") and len(created.plaintext) > 40
+    stored = session.get(ApiKey, created.key.id)
+    assert stored.key_hash == hashlib.sha256(created.plaintext.encode()).hexdigest()
+    assert stored.prefix == created.plaintext[:8]
+    assert created.plaintext not in {str(v) for v in vars(stored).values()}
+    assert stored.last_used_at is None and stored.revoked_at is None
+
+
+@pytest.mark.parametrize("secret", [DEFAULT_SECRET_KEY, "", None])
+def test_keys_cannot_be_created_with_the_default_secret(session, team, secret):
+    assert secret_is_default(secret)
+    with pytest.raises(DomainError):
+        ApiKeyService(session, secret).create(team.id, "relay67")
+    assert session.query(ApiKey).count() == 0
+
+
+def test_create_validation(session, team):
+    service = ApiKeyService(session, SECRET)
+    with pytest.raises(DomainError):
+        service.create(team.id, " ")
+    with pytest.raises(DomainError):
+        service.create(999999, "x")
+
+
+@pytest.mark.parametrize("header_fmt", ["{}", "Bearer {}", "bearer   {}", "  {}  "])
+def test_authenticate_raw_or_bearer_and_records_last_use(session, team, header_fmt):
+    service = ApiKeyService(session, SECRET)
+    created = service.create(team.id, "weather-app")
+
+    key = service.authenticate(header_fmt.format(created.plaintext))
+    assert key is not None and key.id == created.key.id and key.team_id == team.id
+    assert key.last_used_at is not None
+
+
+@pytest.mark.parametrize("header", [None, "", "Bearer ", "it_api_wrong", "Basic abc"])
+def test_authenticate_rejects_missing_or_unknown(session, team, header):
+    ApiKeyService(session, SECRET).create(team.id, "weather-app")
+    assert ApiKeyService(session, SECRET).authenticate(header) is None
+
+
+def test_revoked_keys_stop_working_and_revoke_is_idempotent(session, team):
+    service = ApiKeyService(session, SECRET)
+    created = service.create(team.id, "matterhub")
+    revoked = service.revoke(created.key.uuid)
+    stamp = revoked.revoked_at
+
+    assert service.authenticate(created.plaintext) is None
+    assert service.revoke(created.key.uuid).revoked_at == stamp
+    assert [k.name for k in service.list(team.id)] == ["matterhub"]
+    with pytest.raises(DomainError):
+        service.revoke("missing")
+
+
+def test_keys_are_unique_per_create(session, team):
+    service = ApiKeyService(session, SECRET)
+    first, second = service.create(team.id, "a"), service.create(team.id, "b")
+    assert first.plaintext != second.plaintext and first.key.key_hash != second.key.key_hash
+
+
+def test_parse_authorization():
+    assert parse_authorization("Bearer abc") == "abc"
+    assert parse_authorization("abc") == "abc"
+    assert parse_authorization("   ") is None
+
+
+def test_keys_never_reach_recovery_bundles_or_logs(session, team, tmp_path, caplog):
+    project = TeamService(session).create_project(team.id, "weather-app")
+    caplog.set_level(logging.DEBUG)
+    created = ApiKeyService(session, SECRET).create(team.id, "relay67")
+    ApiKeyService(session, SECRET).authenticate(created.plaintext)
+    ApiKeyService(session, SECRET).authenticate("Bearer it_api_wrong")
+
+    bundle = RecoveryBundleService(session).export_bundle(project.id, tmp_path / "bundle")
+    blob = "".join(p.read_text(errors="ignore") for p in bundle.rglob("*") if p.is_file())
+    assert created.plaintext not in blob and created.key.key_hash not in blob and "api_keys" not in blob
+    assert created.plaintext not in caplog.text and created.key.key_hash not in caplog.text
