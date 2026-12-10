@@ -8,7 +8,8 @@ from sqlalchemy.exc import IntegrityError
 from issue_tracker.domain.enums import IssueStatus
 from issue_tracker.domain.linear import parse_identifier, priority_to_stored, stored_to_priority
 from issue_tracker.domain.models import Issue, IssueEvent
-from issue_tracker.services.teams import WEA_STATES, LinearIssueService, TeamService, identifier
+from issue_tracker.services.linear_issues import LinearIssueService
+from issue_tracker.services.teams import WEA_STATES, TeamService, identifier
 from issue_tracker.services.tracker import (
     DomainError,
     IssueService,

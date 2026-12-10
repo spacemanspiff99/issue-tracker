@@ -7,8 +7,10 @@ from datetime import date
 import pytest
 
 from issue_tracker.domain.models import IssueEvent
-from issue_tracker.services.milestones import InitiativeService, MilestoneService
-from issue_tracker.services.teams import WEA_STATES, LinearIssueService, TeamService
+from issue_tracker.services.initiatives import InitiativeService
+from issue_tracker.services.linear_issues import LinearIssueService
+from issue_tracker.services.milestones import MilestoneService
+from issue_tracker.services.teams import WEA_STATES, TeamService
 from issue_tracker.services.tracker import DomainError, ProjectService
 
 

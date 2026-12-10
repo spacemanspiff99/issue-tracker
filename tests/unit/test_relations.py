@@ -5,8 +5,9 @@ from __future__ import annotations
 import pytest
 
 from issue_tracker.domain.enums import IssueStatus
+from issue_tracker.services.linear_issues import LinearIssueService
 from issue_tracker.services.relations import RelationService
-from issue_tracker.services.teams import WEA_STATES, LinearIssueService, TeamService
+from issue_tracker.services.teams import WEA_STATES, TeamService
 from issue_tracker.services.tracker import DomainError, IssueService, ProjectService
 
 

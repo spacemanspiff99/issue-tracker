@@ -8,7 +8,8 @@ import pytest
 
 from issue_tracker.domain.models import Comment, IssueEvent
 from issue_tracker.services.comments import CommentService
-from issue_tracker.services.teams import WEA_STATES, LinearIssueService, TeamService
+from issue_tracker.services.linear_issues import LinearIssueService
+from issue_tracker.services.teams import WEA_STATES, TeamService
 from issue_tracker.services.tracker import DomainError, IssueService, ProjectService
 
 
