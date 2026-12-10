@@ -166,6 +166,9 @@ class LinearIssueService:
             raise DomainError("Issue title is required")
         team = self.teams.get_team(project.team_id)
         state = self._state_for(team, state_id)
+        if state.type == "duplicate":
+            raise DomainError("An issue cannot be created as a duplicate; create it, relate it, then move it")
+        stored_priority = self._priority(priority if priority is not None else 0)
         number = self._allocate_number(team.id)
         sequence = self.repo.allocate_sequence(project.id)
         issue = Issue(
@@ -175,7 +178,7 @@ class LinearIssueService:
             title=title.strip(),
             description=description or None,
             acceptance_criteria="",
-            priority=priority_to_stored(priority if priority is not None else 0),
+            priority=stored_priority,
             labels={},
             team_id=team.id,
             number=number,
@@ -186,7 +189,11 @@ class LinearIssueService:
             self._set_parent(issue, team.id, parent_id)
         self._apply_close_fields(issue, state, actor)
         self.session.add(issue)
-        self.session.flush()
+        try:
+            self.session.flush()
+        except IntegrityError as exc:
+            self.session.rollback()
+            raise DomainError("Issue violates a database invariant") from exc
         record_event(self.session, issue.id, "created", f"Issue {team.key}-{number} created", actor)
         self._commit("Issue violates a database invariant")
         return issue
@@ -205,6 +212,7 @@ class LinearIssueService:
     ) -> Issue:
         issue = self.get(issue_id)
         team = self.teams.get_team(issue.team_id)
+        before = (issue.title, issue.description, issue.priority, issue.sort_order, issue.parent_id, issue.state_id)
         if title is not _UNSET:
             if not str(title or "").strip():
                 raise DomainError("Issue title is required")
@@ -212,7 +220,7 @@ class LinearIssueService:
         if description is not _UNSET:
             issue.description = description or None
         if priority is not _UNSET:
-            issue.priority = priority_to_stored(int(priority))
+            issue.priority = self._priority(priority)
         if sort_order is not _UNSET:
             issue.sort_order = float(sort_order)
         if parent_id is not _UNSET:
@@ -222,9 +230,19 @@ class LinearIssueService:
                 self._set_parent(issue, team.id, int(parent_id))
         if state_id is not _UNSET and state_id != issue.state_id:
             self._transition(issue, team, int(state_id), actor)
+        after = (issue.title, issue.description, issue.priority, issue.sort_order, issue.parent_id, issue.state_id)
+        if after == before:
+            return issue
         record_event(self.session, issue.id, "updated", "Issue fields updated", actor)
         self._commit("Issue update violates a database invariant")
         return issue
+
+    @staticmethod
+    def _priority(value: object) -> str:
+        try:
+            return priority_to_stored(int(value))
+        except (TypeError, ValueError) as exc:
+            raise DomainError("Priority must be an integer from 0 to 4") from exc
 
     def get(self, issue_id: int) -> Issue:
         issue = self.repo.get_issue(issue_id)
@@ -297,7 +315,11 @@ class LinearIssueService:
         issue.parent = parent
 
     def _allocate_number(self, team_id: int) -> int:
-        team = self.session.scalar(select(Team).where(Team.id == team_id).with_for_update())
+        # populate_existing: the Team is already in the session; without it a transaction that
+        # waited on the lock would read the stale next_number (review of PR #51, B1).
+        team = self.session.scalar(
+            select(Team).where(Team.id == team_id).with_for_update().execution_options(populate_existing=True)
+        )
         number = team.next_number
         team.next_number = number + 1
         return number
