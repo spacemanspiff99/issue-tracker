@@ -19,7 +19,14 @@ from issue_tracker.domain.linear import (
     status_for_state_type,
     valid_team_key,
 )
-from issue_tracker.domain.models import WORKFLOW_STATE_TYPES, Issue, Project, Team, WorkflowState
+from issue_tracker.domain.models import (
+    WORKFLOW_STATE_TYPES,
+    Issue,
+    IssueRelation,
+    Project,
+    Team,
+    WorkflowState,
+)
 from issue_tracker.repositories.store import Repository, record_event
 from issue_tracker.services.tracker import DomainError, slugify
 
@@ -298,8 +305,13 @@ class LinearIssueService:
             issue.closed_by = None
 
     def _has_duplicate_relation(self, issue: Issue) -> bool:
-        # Relations arrive in 0193; until then no issue can be marked duplicate.
-        return False
+        """True when this issue is recorded as a duplicate of another (it is the relation source)."""
+        return (
+            self.session.scalar(
+                select(IssueRelation.id).where(IssueRelation.issue_id == issue.id, IssueRelation.type == "duplicate")
+            )
+            is not None
+        )
 
     def _set_parent(self, issue: Issue, team_id: int, parent_id: int) -> None:
         parent = self.session.get(Issue, parent_id)
