@@ -239,66 +239,80 @@ Progress as of 2026-12-08:
 
 Remaining, in order: `0186` (local scheduled dumps now; off-host copy and restore drill blocked on Kopia WEA-3067), `0176`, then the `0204` ADR (Opus-reviewed) before `0190` and the rest of Phase D, Phase E, F0, and F. The sprint stays active.
 
-### Resume brief (2026-12-09, before the pve restart on 2026-12-11)
+### Resume brief (2026-12-10, project paused by the owner)
 
-A fresh session that is told only "go" starts here.
+The owner paused the project on 2026-12-10. A fresh session that is told only "go" starts here. Check this brief against `git log origin/dev`, `gh pr list` and the tracker before acting.
 
-**Merged into `dev` (`a2ce562`):**
+**Merged into `dev` (`de5086b`):**
 - #44: `0185` closeout.
-- #45: the `0204` ADR and GraphQL SDL (`0204` closed).
-- #46: `0186` scheduled dumps and restore drill.
+- #45: the `0204` ADR and GraphQL SDL.
+- #46: `0186` scheduled dumps.
 - #47: the CLAUDE.md Command Batching rule.
-- #48: `0195` test isolation (`0195` closed).
+- #48: `0195` test isolation.
+- #51: `0190` schema (closed).
+- #53: the deploy host check now accepts `hostname` or `hostname -f`. After the 2026-12-07 reboot the CT reports `dev` as its short name.
 
 The live tracker still runs `d657cc3`.
 
-**In progress: `0190` on branch `feat/0190-teams-states`, PR #51.** The WIP commit adds:
-- migration `0005_teams_workflow_states` (additive, with a self-check);
-- `Team` and `WorkflowState` models;
-- `services/teams.py` (`TeamService`, `LinearIssueService`) and `domain/linear.py`;
-- guards so that legacy `IssueService` operations refuse Linear issues;
-- `tests/unit/test_linear_teams.py`;
-- the `database.md` mode rules.
+**Live-data migration check: done.**
+- On 2026-12-10 the owner restored the 2026-12-08 live dump into the throwaway `mig_live3_test` (postgres-test, compose project `it_gate_0190`).
+- 0004 → 0005: status, workflow, row counts and the labels md5 were unchanged.
+- 0005 → 0010 (the whole stack below): still unchanged.
+- Evidence: the #51 comment.
 
-Gate so far:
-- `alembic upgrade head` on an empty PostgreSQL database: pass.
-- Unit and MCP tests on postgres-test: 65 passed.
-- One ruff E501, now fixed.
-- SQLite full run: 80 passed, with 1 failure, `test_release_intake_sprint_assignment_and_board_filters`. That failure was the `exports/` permission issue that `0195` fixed. Rebase on `dev` to pick up the fix.
-- `alembic check` reports nullable drift on legacy FK columns that existed before this branch. It is not caused by `0005`, but record it as a follow-up.
+**Stacked branches.** Each is stacked on the previous one, all are pushed, and the tracker shows each as in progress:
 
-**Next steps for `0190`, in order:**
-1. Rebase onto `origin/dev`.
-2. The owner confirmed `CONFIRM OVERWRITE mig_live_test` on 2026-12-08. The guard still blocks the restore, a false positive: `guard-destructive.sh:27` matches `-c ` anywhere after `pg_restore`, for example a later `sh -c`. So the owner must run the restore-and-compare block, or the guard must be fixed (rule change) first. That block restores the latest live dump into the throwaway `mig_live_test` database (compose project `it_gate_0190`, postgres-test) and runs `alembic upgrade head`. Expected: unchanged status, workflow, counts and labels hash; 191 issues, all with distinct uuids; none linear.
-3. Run the full gate.
-4. Open the PR, run the Opus branch-integration review, merge.
-5. Close `0190` (tracker id 270).
+| Issue | Branch / PR | State |
+|---|---|---|
+| `0191` labels, sub-issues | PR #52, `feat/0191-labels` `802954a` | Stack review fix done (labels bump `updated_at`). Freshness re-review against `dev` `de5086b` was stopped at the pause and needs a rerun. |
+| `0192` comments | `feat/0192-comments` | Stack review: code ready. Needs a PR with a `Model:` line (deep). |
+| `0193` relations | `feat/0193-relations` | Stack review: code ready. Needs a PR. |
+| `0194` milestones, initiatives | `feat/0194-milestones` | Stack review: code ready, plus the ADR §8 module split (`linear_issues.py`, `initiatives.py`). Needs a PR. |
+| `0187` API keys | `feat/0187-api-keys` `9373f62` | Stack review blockers fixed: every committed placeholder secret is refused (live runs on `local-dev-change-me`), `last_used_at` is written at most once a minute, and the startup-warning test is added. The compose file mounts itself and `.env.example` read-only for that test. Needs re-review and a PR (deep). |
+
+**Before each PR:**
+- Merge the parent branch into the child, because the `0191` fix and the `0187` fixes have not reached the branches below them.
+- Re-run the gate (SQLite, postgres-test, ruff, empty-DB upgrade).
+- Merge in order: `0191`, `0192`, `0193`, `0194`, `0187`.
+- Each merge needs a branch-integration-reviewer APPROVE against the current `dev`.
 
 **Then:**
-1. `0191`, `0192`, `0193`, `0194`, `0196`, `0187`.
-2. `0197` and `0202` (and `0200`).
-3. `0188` (and `0144`, `0145`, `0152`).
+1. `0196` uploads.
+2. `0197` `/graphql`, with `0202` trace replay (and `0200`).
+   - Add team scoping in the resolvers: comment, relation, milestone, initiative and key lookups by uuid are not team-filtered yet.
+   - Decide whether comments bump the issue's `updatedAt`.
+3. `0188` UI (with `0144`, `0145`, `0152`).
 4. Owner steps.
 5. Live deploy.
 6. `0198`, `0203`, `0199`.
 7. `0189`.
 
-**Open PRs:** #32 and #3 are older and outside this sprint.
+**Open PRs:** #52 (`0191`). #32 and #3 are older and outside this sprint.
 
-**Follow-ups and pending:**
-- Re-mirror the #47 CLAUDE.md change to vibecoding with a local `gh` PR.
-- Fix the `guard-destructive.sh` `pg_restore` regex (rule change).
-- `0186` follow-ups:
-  - force the `db-backup` service to be recreated when its script changes;
-  - add a `pg_dump` timeout.
-
-**Owner blocks:**
-- `0205`: live secret-key hardening (see the tracker issue). Urgent.
+**Owner items:**
+- **`0205` (urgent).** `/home/akun/issue-tracker-live/live.env` now exists (mode 600, a random `APP_SECRET_KEY`). It takes effect only on the next live deploy. The deploy of `d657cc3` was refused by the host check, which #53 has since fixed.
+  - Rerun it from a current `dev` checkout, because the deploy script runs from the checkout it lives in. The main checkout is still on `feat/0186-scheduled-dumps`.
+  - Steps: fetch `origin`, create a worktree at `origin/dev`, then run the live deploy script from that worktree with the full SHA `d657cc31836e67beffd619362fad31ffd145f08f`.
 - `0176`: HTTPS via Caddy and AdGuard on 192.168.10.10, or accept LAN HTTP.
 - Off-host backups via Kopia (WEA-3067).
 - SHA confirmation for each live deploy.
-- A GitHub token (`0199`).
+- GitHub token (`0199`).
 - matterhub traces (`0201`).
 - Linear MCP schema capture (`0200`).
-- Volume cleanup: `it_fix_quote_*`, `it_review_43_*`, `it_wt_0185_*`, `it_gate_0195_*`, `it_review_48_*`.
-- The untracked file `deployment/docker-compose.local.yml.bak-wea2644-*` in the main checkout. It is the owner's, so keep it or delete it.
+
+**Follow-ups:**
+- **`guard-destructive.sh` false positives** (rule change). Its regexes match anywhere in the command text, including later commands and commit-message text:
+  - the restore rule matches a later `sh -c`;
+  - the force-push rule matches a later `docker compose -f` or `git commit -F`;
+  - the deploy-script rule matches the script's name inside a commit message.
+- Owner blocks: piping a script into `bash` via a heredoc loses its stdin to `docker compose exec`. Use the `( ... )` form, with `</dev/null` on the `docker exec` calls.
+- `alembic check` reports nullable drift on legacy FK columns. It predates this sprint.
+- Recovery bundles don't export the Linear columns and tables.
+- A CI test for `hostname -f` failing and for ssh mode.
+- Re-mirror #47 to vibecoding with a local `gh` PR.
+- `0186` follow-ups: recreate `db-backup` when its script changes; add a `pg_dump` timeout.
+
+**Cleanup (owner):**
+- Throwaway test volumes, all `it_*_issue_tracker_pgdata`: `it_fix_*`, `it_gate_*`, `it_lint_0187`, `it_review_*`, `it_wt_0185`.
+- The untracked `deployment/docker-compose.local.yml.bak-wea2644-*` in the main checkout. It is the owner's, so keep it or delete it.
+- The scratchpad worktrees under `/tmp/claude-1000/...` may disappear when the session is archived. Every branch is pushed, so after that `git worktree prune` is all that's needed.
