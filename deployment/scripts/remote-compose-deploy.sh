@@ -196,13 +196,18 @@ echo "Deploy target environment: ${deploy_environment:-unspecified}"
 echo "Deploy path: $deploy_path"
 echo "Health check: $app_healthcheck_url"
 
+# BEGIN hostname-check (tested by tests/unit/test_deploy_scripts.py)
+# Exact match against the short or the fully qualified name: after a reboot a Proxmox CT can
+# report "dev" from `hostname` while `hostname -f` still gives "dev.it.462111.xyz".
 if [ -n "$expected_target_hostname" ]; then
   actual_hostname="$(target_run "hostname")"
-  if [ "$actual_hostname" != "$expected_target_hostname" ]; then
-    echo "Refusing $deploy_environment deploy: remote hostname '$actual_hostname' does not match expected '$expected_target_hostname'" >&2
+  actual_fqdn="$(target_run "hostname -f 2>/dev/null || true")"
+  if [ "$actual_hostname" != "$expected_target_hostname" ] && [ "$actual_fqdn" != "$expected_target_hostname" ]; then
+    echo "Refusing $deploy_environment deploy: remote hostname '$actual_hostname' (fqdn '$actual_fqdn') does not match expected '$expected_target_hostname'" >&2
     exit 2
   fi
 fi
+# END hostname-check
 
 if [ -n "$remote_env_file" ]; then
   target_run "test -f '$remote_env_file'"
