@@ -59,7 +59,14 @@ class Repository:
         )
 
     def allocate_sequence(self, project_id: int) -> int:
-        stmt: Select[tuple[Project]] = select(Project).where(Project.id == project_id).with_for_update()
+        # populate_existing: a Project already in the session must be refreshed from the locked row,
+        # or a blocked transaction would reuse the stale counter.
+        stmt: Select[tuple[Project]] = (
+            select(Project)
+            .where(Project.id == project_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         project = self.session.scalar(stmt)
         if project is None:
             raise KeyError(f"Project {project_id} was not found")
@@ -92,6 +99,8 @@ class Repository:
         self, project_id: int | None = None, status: IssueStatus | None = None, limit: int = 20
     ) -> list[Issue]:
         stmt = select(Issue).options(selectinload(Issue.category)).order_by(Issue.sequence).limit(limit)
+        # Legacy search, views and next_action exclude Linear-mode issues until 0188 (ADR 0204 §65).
+        stmt = stmt.where(Issue.team_id.is_(None))
         if project_id is not None:
             stmt = stmt.where(Issue.project_id == project_id)
         if status is not None:
@@ -99,11 +108,12 @@ class Repository:
         return list(self.session.scalars(stmt))
 
     def list_project_issues(self, project_id: int) -> list[Issue]:
+        """Legacy issues only: every caller is a legacy view or legacy write (ADR 0204 §65)."""
         return list(
             self.session.scalars(
                 select(Issue)
                 .options(selectinload(Issue.category))
-                .where(Issue.project_id == project_id)
+                .where(Issue.project_id == project_id, Issue.team_id.is_(None))
                 .order_by(Issue.sequence)
             )
         )

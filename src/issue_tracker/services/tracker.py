@@ -84,6 +84,20 @@ def display_id(sequence: int) -> str:
     return f"{sequence:04d}"
 
 
+def legacy_issue(repo: Repository, issue_id: int) -> Issue:
+    """Load an issue for a legacy-only operation; refuse issues in Linear-mode teams (ADR 0204)."""
+    issue = repo.get_issue(issue_id)
+    if issue.team_id is not None:
+        raise DomainError("Issue is in a Linear team; use the Linear issue service")
+    return issue
+
+
+def issue_display_id(issue: Issue) -> str:
+    if issue.team_id is not None and issue.team is not None and issue.number is not None:
+        return f"{issue.team.key}-{issue.number}"
+    return display_id(issue.sequence)
+
+
 def slugify(sequence: int, text: str) -> str:
     body = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "item"
     return f"{display_id(sequence)}-{body[:120]}"
@@ -296,6 +310,8 @@ class IssueService:
             raise DomainError("Issue title is required")
         if not acceptance_criteria.strip():
             raise DomainError("Acceptance criteria are required")
+        if self.repo.get_project(project_id).team_id is not None:
+            raise DomainError("Project is in a Linear team; create issues through the Linear issue service")
         category = self.repo.get_category(category_id)
         if category_id is not None and category is None:
             raise DomainError("Category was not found")
@@ -603,7 +619,7 @@ class IssueService:
 
     def update_workflow_state(self, issue_id: int, workflow_state: str, actor: str | None = None) -> Issue:
         normalized_state = normalize_workflow_state(workflow_state)
-        issue = self.repo.get_issue(issue_id)
+        issue = legacy_issue(self.repo, issue_id)
         meta = self._meta(issue)
         custom_fields = dict(meta.get("custom_fields") or {})
         custom_fields["workflow_state"] = normalized_state
@@ -677,7 +693,7 @@ class IssueService:
         return issue
 
     def delete_voice_intake(self, issue_id: int, actor: str | None = None) -> None:
-        issue = self.repo.get_issue(issue_id)
+        issue = legacy_issue(self.repo, issue_id)
         meta = self._meta(issue)
         custom_fields = meta.get("custom_fields") or {}
         if custom_fields.get("intake_type") != "voice-feedback":
@@ -726,7 +742,7 @@ class IssueService:
         status: str | None = None,
         actor: str | None = None,
     ) -> Issue:
-        issue = self.repo.get_issue(issue_id)
+        issue = legacy_issue(self.repo, issue_id)
         if title is not None:
             if not title.strip():
                 raise DomainError("Issue title is required")
@@ -777,7 +793,7 @@ class IssueService:
         custom_fields: str = "",
         actor: str | None = None,
     ) -> Issue:
-        issue = self.repo.get_issue(issue_id)
+        issue = legacy_issue(self.repo, issue_id)
         meta = self._meta(issue)
         meta["items"] = [item.strip() for item in labels.split(",") if item.strip()]
         meta["story"] = story.strip()
@@ -792,7 +808,7 @@ class IssueService:
     def add_comment(self, issue_id: int, message: str, actor: str | None = None) -> IssueEvent:
         if not message.strip():
             raise DomainError("Comment is required")
-        issue = self.repo.get_issue(issue_id)
+        issue = legacy_issue(self.repo, issue_id)
         event = IssueEvent(issue_id=issue.id, event_type="comment", message=message.strip(), actor=actor)
         self.repo.add(event)
         self._commit("Issue comment failed")
@@ -809,7 +825,7 @@ class IssueService:
     ) -> LinkedPR:
         if not repo.strip() or not url.strip():
             raise DomainError("Repository and URL are required")
-        issue = self.repo.get_issue(issue_id)
+        issue = legacy_issue(self.repo, issue_id)
         linked = LinkedPR(
             issue_id=issue.id,
             provider="github",
@@ -900,7 +916,7 @@ class IssueService:
         close_note: str | None = None,
         actor: str | None = None,
     ) -> Issue:
-        issue = self.repo.get_issue(issue_id)
+        issue = legacy_issue(self.repo, issue_id)
         new_status = IssueStatus(status)
         if self._terminal(issue) and issue.closed_at is not None:
             if new_status != issue.status:
@@ -923,8 +939,8 @@ class IssueService:
     def add_dependency(self, blocker_issue_id: int, blocked_issue_id: int) -> IssueDependency:
         if blocker_issue_id == blocked_issue_id:
             raise DomainError("An issue cannot block itself")
-        blocker = self.repo.get_issue(blocker_issue_id)
-        blocked = self.repo.get_issue(blocked_issue_id)
+        blocker = legacy_issue(self.repo, blocker_issue_id)
+        blocked = legacy_issue(self.repo, blocked_issue_id)
         if blocker.project_id != blocked.project_id:
             raise DomainError("Dependencies must stay inside one project")
         if self.repo.dependency_exists(blocker_issue_id, blocked_issue_id):
@@ -984,7 +1000,7 @@ class SprintService:
 
     def add_issue(self, sprint_id: int, issue_id: int, phase: str | None = None) -> SprintIssue:
         sprint = self.repo.get_sprint(sprint_id)
-        issue = self.repo.get_issue(issue_id)
+        issue = legacy_issue(self.repo, issue_id)
         if sprint.project_id != issue.project_id:
             raise DomainError("Sprint and issue belong to different projects")
         if sprint.status == SprintStatus.CLOSED:
@@ -1106,7 +1122,7 @@ class IssueLogService:
 def compact_issue(issue: Issue) -> dict[str, object]:
     return {
         "id": issue.id,
-        "sequence": display_id(issue.sequence),
+        "sequence": issue_display_id(issue),
         "title": issue.title,
         "status": issue.status.value,
         "workflow_state": issue_workflow_state(issue),

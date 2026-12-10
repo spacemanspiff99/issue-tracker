@@ -238,3 +238,67 @@ Progress as of 2026-12-08:
 - Leftover preflight volumes on the host (`it_fix_quote_*`, `it_review_43_*`, `it_wt_0185_*` pgdata) can be removed with owner confirmation.
 
 Remaining, in order: `0186` (local scheduled dumps now; off-host copy and restore drill blocked on Kopia WEA-3067), `0176`, then the `0204` ADR (Opus-reviewed) before `0190` and the rest of Phase D, Phase E, F0, and F. The sprint stays active.
+
+### Resume brief (2026-12-09, before the pve restart on 2026-12-11)
+
+A fresh session that is told only "go" starts here.
+
+**Merged into `dev` (`a2ce562`):**
+- #44: `0185` closeout.
+- #45: the `0204` ADR and GraphQL SDL (`0204` closed).
+- #46: `0186` scheduled dumps and restore drill.
+- #47: the CLAUDE.md Command Batching rule.
+- #48: `0195` test isolation (`0195` closed).
+
+The live tracker still runs `d657cc3`.
+
+**In progress: `0190` on branch `feat/0190-teams-states`, PR #51.** The WIP commit adds:
+- migration `0005_teams_workflow_states` (additive, with a self-check);
+- `Team` and `WorkflowState` models;
+- `services/teams.py` (`TeamService`, `LinearIssueService`) and `domain/linear.py`;
+- guards so that legacy `IssueService` operations refuse Linear issues;
+- `tests/unit/test_linear_teams.py`;
+- the `database.md` mode rules.
+
+Gate so far:
+- `alembic upgrade head` on an empty PostgreSQL database: pass.
+- Unit and MCP tests on postgres-test: 65 passed.
+- One ruff E501, now fixed.
+- SQLite full run: 80 passed, with 1 failure, `test_release_intake_sprint_assignment_and_board_filters`. That failure was the `exports/` permission issue that `0195` fixed. Rebase on `dev` to pick up the fix.
+- `alembic check` reports nullable drift on legacy FK columns that existed before this branch. It is not caused by `0005`, but record it as a follow-up.
+
+**Next steps for `0190`, in order:**
+1. Rebase onto `origin/dev`.
+2. The owner confirmed `CONFIRM OVERWRITE mig_live_test` on 2026-12-08. The guard still blocks the restore, a false positive: `guard-destructive.sh:27` matches `-c ` anywhere after `pg_restore`, for example a later `sh -c`. So the owner must run the restore-and-compare block, or the guard must be fixed (rule change) first. That block restores the latest live dump into the throwaway `mig_live_test` database (compose project `it_gate_0190`, postgres-test) and runs `alembic upgrade head`. Expected: unchanged status, workflow, counts and labels hash; 191 issues, all with distinct uuids; none linear.
+3. Run the full gate.
+4. Open the PR, run the Opus branch-integration review, merge.
+5. Close `0190` (tracker id 270).
+
+**Then:**
+1. `0191`, `0192`, `0193`, `0194`, `0196`, `0187`.
+2. `0197` and `0202` (and `0200`).
+3. `0188` (and `0144`, `0145`, `0152`).
+4. Owner steps.
+5. Live deploy.
+6. `0198`, `0203`, `0199`.
+7. `0189`.
+
+**Open PRs:** #32 and #3 are older and outside this sprint.
+
+**Follow-ups and pending:**
+- Re-mirror the #47 CLAUDE.md change to vibecoding with a local `gh` PR.
+- Fix the `guard-destructive.sh` `pg_restore` regex (rule change).
+- `0186` follow-ups:
+  - force the `db-backup` service to be recreated when its script changes;
+  - add a `pg_dump` timeout.
+
+**Owner blocks:**
+- `0205`: live secret-key hardening (see the tracker issue). Urgent.
+- `0176`: HTTPS via Caddy and AdGuard on 192.168.10.10, or accept LAN HTTP.
+- Off-host backups via Kopia (WEA-3067).
+- SHA confirmation for each live deploy.
+- A GitHub token (`0199`).
+- matterhub traces (`0201`).
+- Linear MCP schema capture (`0200`).
+- Volume cleanup: `it_fix_quote_*`, `it_review_43_*`, `it_wt_0185_*`, `it_gate_0195_*`, `it_review_48_*`.
+- The untracked file `deployment/docker-compose.local.yml.bak-wea2644-*` in the main checkout. It is the owner's, so keep it or delete it.

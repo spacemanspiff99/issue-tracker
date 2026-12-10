@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from datetime import datetime
+from uuid import uuid4
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -28,6 +30,59 @@ def now_column() -> Mapped[datetime]:
     return mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+def new_uuid() -> str:
+    return str(uuid4())
+
+
+# Workflow state types (ADR 0204). Order is Linear's display order.
+WORKFLOW_STATE_TYPES = ("triage", "backlog", "unstarted", "started", "completed", "canceled", "duplicate")
+
+
+class Team(Base):
+    """A Linear-mode team (ADR 0204). Owns workflow states and a team-wide issue number."""
+
+    __tablename__ = "teams"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, default=new_uuid)
+    key: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    next_number: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    default_state_id: Mapped[int | None] = mapped_column(
+        ForeignKey("workflow_states.id", ondelete="SET NULL", use_alter=True, name="fk_teams_default_state")
+    )
+    created_at: Mapped[datetime] = now_column()
+
+    states: Mapped[list[WorkflowState]] = relationship(
+        back_populates="team", cascade="all, delete", foreign_keys="WorkflowState.team_id"
+    )
+    default_state: Mapped[WorkflowState | None] = relationship(foreign_keys=[default_state_id], post_update=True)
+
+    __table_args__ = (CheckConstraint("next_number > 0", name="ck_teams_positive_next_number"),)
+
+
+class WorkflowState(Base):
+    __tablename__ = "workflow_states"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, default=new_uuid)
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    type: Mapped[str] = mapped_column(String(20), nullable=False)
+    position: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    color: Mapped[str] = mapped_column(String(20), default="#95a2b3", nullable=False)
+
+    team: Mapped[Team] = relationship(back_populates="states", foreign_keys=[team_id])
+
+    __table_args__ = (
+        UniqueConstraint("team_id", "name", name="uq_workflow_states_team_name"),
+        CheckConstraint(
+            "type IN ('triage', 'backlog', 'unstarted', 'started', 'completed', 'canceled', 'duplicate')",
+            name="ck_workflow_states_type",
+        ),
+    )
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -48,8 +103,11 @@ class Project(Base):
     rules_path_hint: Mapped[str | None] = mapped_column(String(500))
     active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     next_sequence: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    # NULL for legacy projects; set for Linear-mode projects (ADR 0204).
+    team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id", ondelete="RESTRICT"))
     created_at: Mapped[datetime] = now_column()
 
+    team: Mapped[Team | None] = relationship()
     categories: Mapped[list[Category]] = relationship(back_populates="project", cascade="all, delete")
     issues: Mapped[list[Issue]] = relationship(back_populates="project", cascade="all, delete")
     sprints: Mapped[list[Sprint]] = relationship(back_populates="project", cascade="all, delete")
@@ -106,14 +164,35 @@ class Issue(Base):
     close_note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = now_column()
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # ADR 0204. uuid and updated_at exist for every issue; the rest are set only for issues in
+    # Linear-mode projects (team_id, number and state_id are all NULL or all set).
+    uuid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, default=new_uuid)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+    team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id", ondelete="RESTRICT"))
+    number: Mapped[int | None] = mapped_column(Integer)
+    state_id: Mapped[int | None] = mapped_column(ForeignKey("workflow_states.id", ondelete="RESTRICT"))
+    description: Mapped[str | None] = mapped_column(Text)
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("issues.id", ondelete="SET NULL"))
+    sort_order: Mapped[float] = mapped_column(Float, default=0.0, server_default="0", nullable=False)
 
     project: Mapped[Project] = relationship(back_populates="issues")
     category: Mapped[Category | None] = relationship(back_populates="issues")
+    team: Mapped[Team | None] = relationship(foreign_keys=[team_id])
+    state: Mapped[WorkflowState | None] = relationship(foreign_keys=[state_id])
+    parent: Mapped[Issue | None] = relationship(remote_side=[id], foreign_keys=[parent_id])
 
     __table_args__ = (
         UniqueConstraint("project_id", "sequence", name="uq_issues_project_sequence"),
         UniqueConstraint("project_id", "slug", name="uq_issues_project_slug"),
+        UniqueConstraint("team_id", "number", name="uq_issues_team_number"),
         CheckConstraint("sequence > 0", name="ck_issues_positive_sequence"),
+        CheckConstraint(
+            "(team_id IS NULL AND number IS NULL AND state_id IS NULL)"
+            " OR (team_id IS NOT NULL AND number IS NOT NULL AND state_id IS NOT NULL)",
+            name="ck_issues_linear_fields",
+        ),
     )
 
 
