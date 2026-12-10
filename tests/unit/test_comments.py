@@ -29,7 +29,9 @@ def test_create_sets_stable_ids_author_and_timestamps(session, issue):
     assert event.message == f"Comment {comment.uuid} added" and event.actor == "relay67"
 
 
-@pytest.mark.parametrize("body,kind,author", [("", "user", "a"), ("  ", "user", "a"), ("x", "robot", "a"), ("x", "bot", " ")])
+@pytest.mark.parametrize(
+    "body,kind,author", [("", "user", "a"), ("  ", "user", "a"), ("x", "robot", "a"), ("x", "bot", " ")]
+)
 def test_create_validation(session, issue, body, kind, author):
     with pytest.raises(DomainError):
         CommentService(session).create(issue.id, body, kind, author)
@@ -76,7 +78,11 @@ def test_pagination_newest_first_and_chronological(session, issue):
 def test_equal_timestamps_order_by_id(session, issue):
     same = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
     for body in ("a", "b", "c"):
-        session.add(Comment(issue_id=issue.id, body=body, author_kind="bot", author_name="poller", created_at=same, updated_at=same))
+        session.add(
+            Comment(
+                issue_id=issue.id, body=body, author_kind="bot", author_name="poller", created_at=same, updated_at=same
+            )
+        )
     session.commit()
     service = CommentService(session)
     first = service.list(issue.id, limit=2)
