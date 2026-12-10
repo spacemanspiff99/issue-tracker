@@ -17,8 +17,16 @@ down_revision = "0006_labels"
 branch_labels = None
 depends_on = None
 
+GUARDED_TABLES = ("projects", "issues", "sprints", "issue_dependencies")
+
+
+def _guarded_counts(bind) -> dict[str, int]:
+    return {t: bind.execute(sa.text(f"SELECT count(*) FROM {t}")).scalar_one() for t in GUARDED_TABLES}
+
 
 def upgrade() -> None:
+    bind = op.get_bind()
+    before = _guarded_counts(bind)
     op.create_table(
         "comments",
         sa.Column("id", sa.Integer(), primary_key=True),
@@ -32,6 +40,9 @@ def upgrade() -> None:
         sa.CheckConstraint("author_kind IN ('user', 'api_key', 'bot')", name="ck_comments_author_kind"),
     )
     op.create_index("ix_comments_issue_id", "comments", ["issue_id"])
+
+    if _guarded_counts(bind) != before:  # ADR 0204: no migration changes existing rows
+        raise RuntimeError(f"{revision} changed row counts: {before} -> {_guarded_counts(bind)}")
 
 
 def downgrade() -> None:
