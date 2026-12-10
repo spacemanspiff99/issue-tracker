@@ -65,6 +65,9 @@ services:
       - ../documentation:/app/documentation
       # Read-only, so tests/unit/test_deploy_scripts.py can check the deploy scripts.
       - ../deployment/scripts:/app/deployment/scripts:ro
+      # Read-only, so tests/unit/test_api_keys.py can check every committed placeholder secret.
+      - ../deployment/docker-compose.local.yml:/app/deployment/docker-compose.local.yml:ro
+      - ../.env.example:/app/.env.example:ro
       # Live releases set APP_DATA_DIR to a path outside the release so data survives redeploys.
       - ${APP_DATA_DIR:-..}/exports:/app/exports
       - ${APP_DATA_DIR:-..}/backups:/app/backups

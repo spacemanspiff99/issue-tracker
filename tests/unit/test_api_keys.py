@@ -25,7 +25,7 @@ def team(session):
 def test_create_returns_plaintext_once_and_stores_only_the_digest(session, team):
     created = ApiKeyService(session, SECRET).create(team.id, "relay67")
 
-    assert created.plaintext.startswith("it_api_") and len(created.plaintext) > 40
+    assert created.plaintext.startswith("it_") and len(created.plaintext) > 40
     stored = session.get(ApiKey, created.key.id)
     assert stored.key_hash == hashlib.sha256(created.plaintext.encode()).hexdigest()
     assert stored.prefix == created.plaintext[:8]
@@ -33,7 +33,9 @@ def test_create_returns_plaintext_once_and_stores_only_the_digest(session, team)
     assert stored.last_used_at is None and stored.revoked_at is None
 
 
-@pytest.mark.parametrize("secret", [DEFAULT_SECRET_KEY, "", None])
+@pytest.mark.parametrize(
+    "secret", [DEFAULT_SECRET_KEY, "local-dev-change-me", "replace-with-a-long-random-secret", "", None]
+)
 def test_keys_cannot_be_created_with_the_default_secret(session, team, secret):
     assert secret_is_default(secret)
     with pytest.raises(DomainError):
@@ -101,3 +103,51 @@ def test_keys_never_reach_recovery_bundles_or_logs(session, team, tmp_path, capl
     blob = "".join(p.read_text(errors="ignore") for p in bundle.rglob("*") if p.is_file())
     assert created.plaintext not in blob and created.key.key_hash not in blob and "api_keys" not in blob
     assert created.plaintext not in caplog.text and created.key.key_hash not in caplog.text
+
+
+def test_every_committed_placeholder_secret_counts_as_default():
+    """The compose default is what an unconfigured deploy runs with, so it must be refused too."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    compose = (root / "deployment/docker-compose.local.yml").read_text()
+    defaults = set(re.findall(r"APP_SECRET_KEY:\s*\$\{APP_SECRET_KEY:-([^}]+)\}", compose))
+    example = re.findall(r"^APP_SECRET_KEY=(.+)$", (root / ".env.example").read_text(), re.M)
+    assert defaults and example
+    for value in defaults | set(example):
+        assert secret_is_default(value), value
+    assert not secret_is_default(SECRET)
+
+
+def test_last_used_is_written_at_most_once_a_minute(session, team):
+    from datetime import UTC, datetime, timedelta
+
+    service = ApiKeyService(session, SECRET)
+    created = service.create(team.id, "relay67")
+    first = service.authenticate(created.plaintext).last_used_at
+    assert service.authenticate(created.plaintext).last_used_at == first
+
+    created.key.last_used_at = datetime.now(UTC) - timedelta(minutes=2)
+    session.commit()
+    service.authenticate(created.plaintext)
+    session.refresh(created.key)
+    stamp = created.key.last_used_at
+    stamp = stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC)
+    assert datetime.now(UTC) - stamp < timedelta(seconds=30)
+
+
+@pytest.mark.parametrize("secret,warns", [("local-dev-change-me", True), (SECRET, False)])
+def test_startup_warns_when_secret_is_a_placeholder(monkeypatch, secret, warns):
+    from issue_tracker.config import get_settings
+    from issue_tracker.web import app as web_app
+
+    seen: list[str] = []
+    monkeypatch.setenv("APP_SECRET_KEY", secret)
+    get_settings.cache_clear()
+    try:
+        monkeypatch.setattr(web_app.LOGGER, "warning", lambda msg, *a, **k: seen.append(msg))
+        web_app.create_app()
+    finally:
+        get_settings.cache_clear()
+    assert any("APP_SECRET_KEY" in m for m in seen) is warns

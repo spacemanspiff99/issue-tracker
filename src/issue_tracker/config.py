@@ -8,9 +8,17 @@ from pydantic import BaseModel
 DEFAULT_SECRET_KEY = "dev-secret-change-me"
 
 
+# Every placeholder committed to this repo: the config default, the compose default
+# (deployment/docker-compose.local.yml) and .env.example. All are public, so none may sign anything.
+KNOWN_PLACEHOLDER_SECRETS = frozenset(
+    {DEFAULT_SECRET_KEY, "local-dev-change-me", "replace-with-a-long-random-secret"}
+)
+
+
 def secret_is_default(secret: str | None) -> bool:
-    """True when APP_SECRET_KEY is unset, empty or the committed default (ADR 0204 §7)."""
-    return not secret or secret == DEFAULT_SECRET_KEY
+    """True when APP_SECRET_KEY is unset, empty or a committed placeholder (ADR 0204 §7)."""
+    value = (secret or "").strip()
+    return not value or value in KNOWN_PLACEHOLDER_SECRETS or "change-me" in value.lower()
 
 
 class Settings(BaseModel):

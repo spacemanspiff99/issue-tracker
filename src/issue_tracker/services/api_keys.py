@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -19,7 +19,9 @@ from issue_tracker.config import secret_is_default
 from issue_tracker.domain.models import ApiKey, Team
 from issue_tracker.services.tracker import DomainError
 
-KEY_PREFIX = "it_api_"
+KEY_PREFIX = "it_"
+# last_used_at is written at most once per minute per key (ADR 0204 §7), not on every request.
+LAST_USED_RESOLUTION = timedelta(minutes=1)
 
 
 def hash_key(plaintext: str) -> str:
@@ -69,8 +71,13 @@ class ApiKeyService:
         key = self.session.scalar(select(ApiKey).where(ApiKey.key_hash == hash_key(plaintext)))
         if key is None or key.revoked_at is not None:
             return None
-        key.last_used_at = datetime.now(UTC)
-        self.session.commit()
+        now = datetime.now(UTC)
+        last = key.last_used_at
+        if last is not None and last.tzinfo is None:  # SQLite returns naive UTC values
+            last = last.replace(tzinfo=UTC)
+        if last is None or now - last >= LAST_USED_RESOLUTION:
+            key.last_used_at = now
+            self.session.commit()
         return key
 
     def list(self, team_id: int) -> list[ApiKey]:
