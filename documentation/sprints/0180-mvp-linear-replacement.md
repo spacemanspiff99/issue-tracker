@@ -252,7 +252,7 @@ A fresh session that is told only "go" starts here.
 
 The live tracker still runs `d657cc3`.
 
-**In progress: `0190` on branch `feat/0190-teams-states`.** No PR yet. The WIP commit adds:
+**In progress: `0190` on branch `feat/0190-teams-states`, PR #51.** The WIP commit adds:
 - migration `0005_teams_workflow_states` (additive, with a self-check);
 - `Team` and `WorkflowState` models;
 - `services/teams.py` (`TeamService`, `LinearIssueService`) and `domain/linear.py`;
@@ -293,7 +293,7 @@ Gate so far:
   - add a `pg_dump` timeout.
 
 **Owner blocks:**
-- `0205`: the live tracker uses the default `APP_SECRET_KEY`. Set a random key in `/home/akun/issue-tracker-live/live.env`, then redeploy. Urgent.
+- `0205`: live secret-key hardening (see the tracker issue). Urgent.
 - `0176`: HTTPS via Caddy and AdGuard on 192.168.10.10, or accept LAN HTTP.
 - Off-host backups via Kopia (WEA-3067).
 - SHA confirmation for each live deploy.
