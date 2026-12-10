@@ -189,7 +189,7 @@ def test_legacy_issues_are_unchanged_and_cross_project_search_excludes_linear(se
     assert len(legacy.uuid) == 36 and legacy.updated_at is not None
     assert compact_issue(legacy)["sequence"] == "0001"
     assert [i.title for i in IssueService(session).search()] == ["Legacy"]
-    assert [i.title for i in IssueService(session).search(project_id=project.id)] == ["Linear"]
+    assert IssueService(session).search(project_id=project.id) == []
 
 
 def test_linear_fields_check_constraint(session):
@@ -219,3 +219,80 @@ def test_priority_and_identifier_mappings():
         priority_to_stored(7)
     assert parse_identifier(" wea-12 ") == ("WEA", 12)
     assert parse_identifier("0185") is None
+
+
+def test_create_in_duplicate_state_is_refused(session):
+    team = _wea(session)
+    project = TeamService(session).create_project(team.id, "weather-app")
+    duplicate = TeamService(session).get_state(team.id, "Duplicate")
+    with pytest.raises(DomainError):
+        LinearIssueService(session).create(project.id, "Born duplicate", state_id=duplicate.id)
+    assert team.next_number == 9001
+
+
+def test_legacy_views_reorder_and_next_action_ignore_linear_issues(session):
+    team = _wea(session)
+    project = TeamService(session).create_project(team.id, "weather-app")
+    linear = LinearIssueService(session).create(project.id, "Linear")
+    issues = IssueService(session)
+
+    issues.reorder_backlog(project.id, [linear.id])
+    assert linear.labels == {}
+    next_action = SprintService(session).next_action(project.id)
+    assert next_action["next_issue"] is None and next_action["in_progress_count"] == 0
+    assert issues.list_project_view(project.id) == []
+
+
+def test_bad_priority_is_a_domain_error_and_noop_update_logs_nothing(session):
+    team = _wea(session)
+    project = TeamService(session).create_project(team.id, "weather-app")
+    service = LinearIssueService(session)
+    issue = service.create(project.id, "P")
+    with pytest.raises(DomainError):
+        service.update(issue.id, priority="x")
+    with pytest.raises(DomainError):
+        service.create(project.id, "Q", priority=9)
+
+    service.update(issue.id, title="P")
+    assert session.query(IssueEvent).filter_by(issue_id=issue.id, event_type="updated").count() == 0
+    stamp = issue.updated_at
+    service.update(issue.id, title="P2")
+    session.refresh(issue)
+    assert issue.updated_at >= stamp
+    assert session.query(IssueEvent).filter_by(issue_id=issue.id, event_type="updated").count() == 1
+
+
+def test_concurrent_creates_get_distinct_numbers_on_postgres(engine):
+    import threading
+
+    from sqlalchemy.orm import sessionmaker
+
+    if engine.dialect.name != "postgresql":
+        pytest.skip("row locks need PostgreSQL")
+    maker = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    with maker() as setup:
+        team = _wea(setup)
+        project_id = TeamService(setup).create_project(team.id, "weather-app").id
+        team_id = team.id
+
+    barrier = threading.Barrier(2)
+    results: list[object] = []
+
+    def worker(n: int) -> None:
+        with maker() as s:
+            from issue_tracker.domain.models import Project, Team
+
+            s.get(Team, team_id)  # preload, as the service does, to expose stale reads
+            s.get(Project, project_id)
+            barrier.wait()
+            try:
+                results.append(identifier(LinearIssueService(s).create(project_id, f"race {n}")))
+            except Exception as exc:  # noqa: BLE001 - the assertion reports it
+                results.append(exc)
+
+    threads = [threading.Thread(target=worker, args=(n,)) for n in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(map(str, results)) == ["WEA-9001", "WEA-9002"]
