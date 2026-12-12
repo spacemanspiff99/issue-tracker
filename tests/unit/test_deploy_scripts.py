@@ -46,3 +46,32 @@ def test_each_remote_step_is_a_single_shell_word() -> None:
             "target_run must get exactly one quoted argument; an unescaped quote split it into "
             f"{len(words)} words starting at: {words[2] if len(words) > 2 else ''!r}"
         )
+
+
+def _run_hostname_check(tmp_path, short: str, fqdn: str, expected: str):
+    import re
+    import subprocess
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[2] / "deployment/scripts/remote-compose-deploy.sh"
+    block = re.search(r"# BEGIN hostname-check.*?# END hostname-check", script.read_text(), re.S).group(0)
+    stub = tmp_path / "hostname"
+    stub.write_text(f'#!/bin/sh\nif [ "$1" = "-f" ]; then echo {fqdn}; else echo {short}; fi\n')
+    stub.chmod(0o755)
+    harness = (
+        f'set -euo pipefail\nexport PATH="{tmp_path}:$PATH"\ntarget_run() {{ bash -c "$1"; }}\n'
+        f'expected_target_hostname="{expected}"\ndeploy_environment=live\n{block}\necho PASSED\n'
+    )
+    return subprocess.run(["bash", "-c", harness], capture_output=True, text=True)
+
+
+def test_hostname_check_accepts_short_or_fully_qualified_name(tmp_path):
+    for short, fqdn in [("dev", "dev.it.462111.xyz"), ("dev.it.462111.xyz", "dev.it.462111.xyz")]:
+        result = _run_hostname_check(tmp_path, short, fqdn, "dev.it.462111.xyz")
+        assert result.returncode == 0 and "PASSED" in result.stdout, result.stderr
+
+
+def test_hostname_check_still_refuses_another_host(tmp_path):
+    for short, fqdn in [("uat", "uat.it.462111.xyz"), ("dev", "dev.example.com"), ("dev", "")]:
+        result = _run_hostname_check(tmp_path, short, fqdn, "dev.it.462111.xyz")
+        assert result.returncode == 2 and "Refusing live deploy" in result.stderr

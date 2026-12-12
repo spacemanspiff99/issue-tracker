@@ -103,3 +103,20 @@ def test_sub_issues_list_in_number_order(session, wea):
     service.update(first.id, parent_id=None)
     session.expire_all()
     assert [child.id for child in service.get(parent.id).children] == [second.id]
+
+
+def test_label_changes_bump_issue_updated_at(session, wea):
+    team, _, project, _ = wea
+    labels = LabelService(session)
+    bug = labels.create(team.id, "Bug")
+    issue = LinearIssueService(session).create(project.id, "Bump me")
+    session.refresh(issue)
+    stamp = issue.updated_at
+
+    labels.set_issue_labels(issue.id, [bug.id])
+    session.refresh(issue)
+    assert issue.updated_at > stamp
+    after_set = issue.updated_at
+    labels.set_issue_labels(issue.id, [bug.id])  # unchanged set: no bump
+    session.refresh(issue)
+    assert issue.updated_at == after_set
