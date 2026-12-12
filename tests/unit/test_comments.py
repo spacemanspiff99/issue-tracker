@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
+from sqlalchemy.exc import SQLAlchemyError
 
 from issue_tracker.domain.models import Comment, IssueEvent
-from issue_tracker.services.comments import CommentService
+from issue_tracker.services import comments as comments_module
+from issue_tracker.services.comments import CommentService, comment_url
 from issue_tracker.services.teams import WEA_STATES, LinearIssueService, TeamService
 from issue_tracker.services.tracker import DomainError, IssueService, ProjectService
 
@@ -105,3 +108,92 @@ def test_legacy_issues_are_refused(session):
     legacy = IssueService(session).create_issue(ProjectService(session).create_project("Tracker").id, "L", "- [ ] ac")
     with pytest.raises(DomainError):
         CommentService(session).create(legacy.id, "x", "user", "owner")
+
+
+def test_long_author_is_truncated_for_comment_and_event(session, issue):
+    long_name = "  " + "a" * 200 + "  "
+    comment = CommentService(session).create(issue.id, "long author", "user", long_name)
+
+    assert comment.author_name == "a" * 120
+    event = session.query(IssueEvent).filter_by(issue_id=issue.id, event_type="comment").one()
+    assert event.actor == "a" * 120
+
+
+def test_long_edit_actor_is_truncated_and_blank_actor_is_none(session, issue):
+    service = CommentService(session)
+    comment = service.create(issue.id, "v1", "user", "owner")
+
+    service.edit(comment.uuid, "v2", actor="b" * 200)
+    service.edit(comment.uuid, "v3", actor="   ")
+    service.edit(comment.uuid, "v4")
+    events = session.query(IssueEvent).filter_by(event_type="comment_edited").order_by(IssueEvent.id).all()
+    assert [e.actor for e in events] == ["b" * 120, None, None]
+
+
+def test_create_rolls_back_and_reraises_on_database_error(session, issue, monkeypatch):
+    def boom(*args, **kwargs):
+        raise SQLAlchemyError("simulated failure")
+
+    monkeypatch.setattr(comments_module, "record_event", boom)
+    with pytest.raises(SQLAlchemyError):
+        CommentService(session).create(issue.id, "lost", "user", "owner")
+    monkeypatch.undo()
+    # The session is usable again and the failed comment was not kept.
+    assert session.query(Comment).count() == 0
+    CommentService(session).create(issue.id, "kept", "user", "owner")
+    assert [c.body for c in session.query(Comment)] == ["kept"]
+
+
+def test_edit_rolls_back_and_reraises_on_database_error(session, issue, monkeypatch):
+    service = CommentService(session)
+    comment = service.create(issue.id, "before", "user", "owner")
+    uuid = comment.uuid
+
+    def boom(*args, **kwargs):
+        raise SQLAlchemyError("simulated failure")
+
+    monkeypatch.setattr(comments_module, "record_event", boom)
+    with pytest.raises(SQLAlchemyError):
+        service.edit(uuid, "after", actor="mcp")
+    monkeypatch.undo()
+    assert service.get(uuid).body == "before"
+    assert session.query(IssueEvent).filter_by(event_type="comment_edited").count() == 0
+
+
+def test_comment_url_uses_issue_identifier_and_base_url(session, issue):
+    comment = CommentService(session).create(issue.id, "linked", "user", "owner")
+
+    assert comment_url(comment, "https://tracker.example/") == f"https://tracker.example/i/WEA-9001#comment-{comment.uuid}"
+    assert comment_url(comment, "https://tracker.example") == f"https://tracker.example/i/WEA-9001#comment-{comment.uuid}"
+
+
+def test_comment_url_defaults_to_app_base_url(session, issue, monkeypatch):
+    comment = CommentService(session).create(issue.id, "linked", "user", "owner")
+    monkeypatch.setattr(
+        comments_module, "get_settings", lambda: SimpleNamespace(app_base_url="http://192.0.2.1:8000/")
+    )
+
+    assert comment_url(comment) == f"http://192.0.2.1:8000/i/WEA-9001#comment-{comment.uuid}"
+
+
+@pytest.mark.parametrize("cursor", ["abc\x00def", "a" * 5000, "not-a-uuid", "12345678-1234-1234-1234-12345678901"])
+def test_garbage_cursor_is_a_domain_error(session, issue, cursor):
+    CommentService(session).create(issue.id, "one", "user", "owner")
+    with pytest.raises(DomainError, match="cursor is not valid"):
+        CommentService(session).list(issue.id, cursor=cursor)
+    # The session stays usable after a refused cursor.
+    assert len(CommentService(session).list(issue.id).comments) == 1
+
+
+def test_uppercase_cursor_still_resolves(session, issue):
+    service = CommentService(session)
+    for i in range(3):
+        service.create(issue.id, f"c{i}", "user", "owner")
+    page = service.list(issue.id, limit=1)
+    rest = service.list(issue.id, limit=5, cursor=page.next_cursor.upper())
+    assert [c.body for c in rest.comments] == ["c1", "c0"]
+
+
+def test_get_refuses_garbage_ids_as_domain_error(session, issue):
+    with pytest.raises(DomainError):
+        CommentService(session).get("abc\x00def")
