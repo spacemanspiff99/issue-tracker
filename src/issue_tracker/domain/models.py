@@ -9,6 +9,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -81,6 +82,34 @@ class WorkflowState(Base):
             name="ck_workflow_states_type",
         ),
     )
+
+
+class Label(Base):
+    """A team-scoped issue label (ADR 0204, issue 0191). Names are unique per team, ignoring case."""
+
+    __tablename__ = "labels"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, default=new_uuid)
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    color: Mapped[str] = mapped_column(String(20), default="#95a2b3", nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = now_column()
+
+    team: Mapped[Team] = relationship()
+
+    __table_args__ = (Index("uq_labels_team_lower_name", "team_id", func.lower(name), unique=True),)
+
+
+class IssueLabelLink(Base):
+    __tablename__ = "issue_label_links"
+
+    issue_id: Mapped[int] = mapped_column(ForeignKey("issues.id", ondelete="CASCADE"), primary_key=True)
+    label_id: Mapped[int] = mapped_column(ForeignKey("labels.id", ondelete="CASCADE"), primary_key=True)
+
+    issue: Mapped[Issue] = relationship(back_populates="label_links")
+    label: Mapped[Label] = relationship()
 
 
 class User(Base):
@@ -181,7 +210,16 @@ class Issue(Base):
     category: Mapped[Category | None] = relationship(back_populates="issues")
     team: Mapped[Team | None] = relationship(foreign_keys=[team_id])
     state: Mapped[WorkflowState | None] = relationship(foreign_keys=[state_id])
-    parent: Mapped[Issue | None] = relationship(remote_side=[id], foreign_keys=[parent_id])
+    parent: Mapped[Issue | None] = relationship(
+        remote_side=[id], foreign_keys=[parent_id], back_populates="children"
+    )
+    children: Mapped[list[Issue]] = relationship(
+        foreign_keys=[parent_id], back_populates="parent", order_by="Issue.number"
+    )
+    # Team labels (ADR 0204). Named label_links because Issue.labels is the legacy JSON bag.
+    label_links: Mapped[list[IssueLabelLink]] = relationship(
+        back_populates="issue", cascade="all, delete-orphan"
+    )
 
     __table_args__ = (
         UniqueConstraint("project_id", "sequence", name="uq_issues_project_sequence"),
