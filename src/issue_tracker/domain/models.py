@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from sqlalchemy import (
@@ -110,6 +110,35 @@ class IssueLabelLink(Base):
 
     issue: Mapped[Issue] = relationship(back_populates="label_links")
     label: Mapped[Label] = relationship()
+
+
+COMMENT_AUTHOR_KINDS = ("user", "api_key", "bot")
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+class Comment(Base):
+    """An issue comment (ADR 0204, issue 0192). Append-only; edits keep the old body in issue_events."""
+
+    __tablename__ = "comments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, default=new_uuid)
+    issue_id: Mapped[int] = mapped_column(ForeignKey("issues.id", ondelete="CASCADE"), nullable=False, index=True)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    author_kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    author_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    # Python-side timestamps keep sub-second order on every backend.
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    issue: Mapped[Issue] = relationship()
+
+    __table_args__ = (
+        CheckConstraint("author_kind IN ('user', 'api_key', 'bot')", name="ck_comments_author_kind"),
+    )
 
 
 class User(Base):
