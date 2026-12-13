@@ -141,6 +141,37 @@ class Comment(Base):
     )
 
 
+RELATION_TYPES = ("blocks", "related", "duplicate")
+
+
+class IssueRelation(Base):
+    """A Linear issue relation (ADR 0204, issue 0193). issue_id is the source, related_issue_id the target.
+
+    blocks: source blocks target. duplicate: source is a duplicate of target. related: symmetric in
+    meaning, stored once as created.
+    """
+
+    __tablename__ = "issue_relations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, default=new_uuid)
+    issue_id: Mapped[int] = mapped_column(ForeignKey("issues.id", ondelete="CASCADE"), nullable=False, index=True)
+    related_issue_id: Mapped[int] = mapped_column(
+        ForeignKey("issues.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    type: Mapped[str] = mapped_column(String(20), nullable=False)
+    created_at: Mapped[datetime] = now_column()
+
+    issue: Mapped[Issue] = relationship(foreign_keys=[issue_id])
+    related_issue: Mapped[Issue] = relationship(foreign_keys=[related_issue_id])
+
+    __table_args__ = (
+        UniqueConstraint("issue_id", "related_issue_id", "type", name="uq_issue_relations_edge"),
+        CheckConstraint("issue_id <> related_issue_id", name="ck_issue_relations_not_self"),
+        CheckConstraint("type IN ('blocks', 'related', 'duplicate')", name="ck_issue_relations_type"),
+    )
+
+
 class User(Base):
     __tablename__ = "users"
 
