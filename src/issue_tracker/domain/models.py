@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from uuid import uuid4
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -141,6 +142,58 @@ class Comment(Base):
     )
 
 
+class ProjectMilestone(Base):
+    """A project milestone (ADR 0204, issue 0194). Names are unique per project, case-sensitive."""
+
+    __tablename__ = "project_milestones"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, default=new_uuid)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    target_date: Mapped[date | None] = mapped_column(Date)
+    sort_order: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    created_at: Mapped[datetime] = now_column()
+
+    project: Mapped[Project] = relationship()
+
+    __table_args__ = (UniqueConstraint("project_id", "name", name="uq_project_milestones_project_name"),)
+
+
+# Matches vibecoding scripts/linear.py _INITIATIVE_STATUSES.
+INITIATIVE_STATUSES = ("Proposed", "Planned", "Active", "Completed", "Canceled")
+
+
+class Initiative(Base):
+    __tablename__ = "initiatives"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, default=new_uuid)
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str | None] = mapped_column(String(255))
+    content: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="Planned", nullable=False)
+    target_date: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = now_column()
+
+    projects: Mapped[list[Project]] = relationship(secondary="initiative_projects", order_by="Project.name")
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('Proposed', 'Planned', 'Active', 'Completed', 'Canceled')", name="ck_initiatives_status"
+        ),
+    )
+
+
+class InitiativeProject(Base):
+    __tablename__ = "initiative_projects"
+
+    initiative_id: Mapped[int] = mapped_column(ForeignKey("initiatives.id", ondelete="CASCADE"), primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+
+
 RELATION_TYPES = ("blocks", "related", "duplicate")
 
 
@@ -265,6 +318,8 @@ class Issue(Base):
     description: Mapped[str | None] = mapped_column(Text)
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("issues.id", ondelete="SET NULL"))
     sort_order: Mapped[float] = mapped_column(Float, default=0.0, server_default="0", nullable=False)
+    milestone_id: Mapped[int | None] = mapped_column(ForeignKey("project_milestones.id", ondelete="SET NULL"))
+    milestone: Mapped[ProjectMilestone | None] = relationship(foreign_keys=[milestone_id])
 
     project: Mapped[Project] = relationship(back_populates="issues")
     category: Mapped[Category | None] = relationship(back_populates="issues")

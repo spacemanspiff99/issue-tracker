@@ -6,7 +6,8 @@ import pytest
 
 from issue_tracker.domain.models import IssueEvent
 from issue_tracker.services.labels import LabelService
-from issue_tracker.services.teams import WEA_STATES, LinearIssueService, TeamService
+from issue_tracker.services.linear_issues import LinearIssueService
+from issue_tracker.services.teams import WEA_STATES, TeamService
 from issue_tracker.services.tracker import DomainError, IssueService, ProjectService
 
 

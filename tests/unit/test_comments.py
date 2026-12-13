@@ -11,7 +11,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from issue_tracker.domain.models import Comment, IssueEvent
 from issue_tracker.services import comments as comments_module
 from issue_tracker.services.comments import CommentService, comment_url
-from issue_tracker.services.teams import WEA_STATES, LinearIssueService, TeamService
+from issue_tracker.services.linear_issues import LinearIssueService
+from issue_tracker.services.teams import WEA_STATES, TeamService
 from issue_tracker.services.tracker import DomainError, IssueService, ProjectService
 
 
