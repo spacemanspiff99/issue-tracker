@@ -15,8 +15,15 @@ from issue_tracker.domain.models import (
 )
 from issue_tracker.repositories.store import record_event
 from issue_tracker.services.tracker import DomainError
+from issue_tracker.services.validation import canonical_uuid, cap_actor
 
 _UNSET = object()
+
+
+def reject_nul(value: object, field: str) -> None:
+    """PostgreSQL text columns refuse NUL bytes with a driver DataError; refuse them as a DomainError."""
+    if isinstance(value, str) and "\x00" in value:
+        raise DomainError(f"{field} must not contain NUL bytes")
 
 
 def linear_project(session: Session, project_id: int) -> Project:
@@ -42,6 +49,7 @@ class MilestoneService:
     ) -> ProjectMilestone:
         project = linear_project(self.session, project_id)
         name = self._name(name)
+        reject_nul(description, "Milestone description")
         if self._find(project.id, name) is not None:
             raise DomainError(f"Milestone '{name}' already exists in this project")
         if sort_order is None:
@@ -73,6 +81,7 @@ class MilestoneService:
                 raise DomainError(f"Milestone '{new_name}' already exists in this project")
             milestone.name = new_name
         if description is not _UNSET:
+            reject_nul(description, "Milestone description")
             milestone.description = description or None
         if target_date is not _UNSET:
             milestone.target_date = target_date
@@ -89,9 +98,10 @@ class MilestoneService:
         )
 
     def get(self, milestone_uuid: str) -> ProjectMilestone:
-        milestone = self.session.scalar(
-            select(ProjectMilestone).where(ProjectMilestone.uuid == (milestone_uuid or "").strip())
-        )
+        key = canonical_uuid(milestone_uuid)  # garbage (e.g. NUL bytes) never reaches the driver
+        milestone = None
+        if key is not None:
+            milestone = self.session.scalar(select(ProjectMilestone).where(ProjectMilestone.uuid == key))
         if milestone is None:
             raise DomainError("Milestone was not found")
         return milestone
@@ -103,6 +113,7 @@ class MilestoneService:
         return milestone
 
     def assign(self, issue_id: int, milestone_uuid: str | None, actor: str | None = None) -> Issue:
+        actor = cap_actor(actor)
         issue = self.session.get(Issue, issue_id)
         if issue is None:
             raise DomainError("Issue was not found")
@@ -127,6 +138,8 @@ class MilestoneService:
 
     def issues_in(self, project_id: int, milestone_name: str) -> list[Issue]:
         """Filter by milestone name (projectMilestone.name.eq); exact, case-sensitive."""
+        if "\x00" in (milestone_name or ""):
+            return []  # no stored name contains NUL; PostgreSQL would raise a DataError
         return list(
             self.session.scalars(
                 select(Issue)
@@ -137,6 +150,8 @@ class MilestoneService:
         )
 
     def _find(self, project_id: int, name: str) -> ProjectMilestone | None:
+        if "\x00" in (name or ""):
+            return None  # no stored name contains NUL; PostgreSQL would raise a DataError
         return self.session.scalar(
             select(ProjectMilestone).where(ProjectMilestone.project_id == project_id, ProjectMilestone.name == name)
         )
@@ -146,6 +161,7 @@ class MilestoneService:
         name = (name or "").strip()
         if not name:
             raise DomainError("Milestone name is required")
+        reject_nul(name, "Milestone name")
         if len(name) > 160:
             raise DomainError("Milestone name must be 160 characters or fewer")
         return name
