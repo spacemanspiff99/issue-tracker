@@ -106,3 +106,52 @@ def test_initiative_project_links_are_team_scoped_and_idempotent(session, world)
     assert [p.name for p in item.projects] == ["Relay67", "weather-app"]
     with pytest.raises(DomainError):
         service.link_project(item.uuid, other.id)
+
+
+NUL = "abc\x00def"
+
+
+def test_milestone_actor_is_capped_to_the_event_column(session, world):
+    app = world[2]
+    ms = MilestoneService(session)
+    beta = ms.create(app.id, "Beta")
+    issue = LinearIssueService(session).create(app.id, "one")
+
+    ms.assign(issue.id, beta.uuid, actor="a" * 300)  # IssueEvent.actor is VARCHAR(120) on PostgreSQL
+    event = session.query(IssueEvent).filter_by(issue_id=issue.id, event_type="milestone").one()
+    assert event.actor == "a" * 120
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda s, w: MilestoneService(s).get(NUL),
+        lambda s, w: MilestoneService(s).update(NUL, name="x"),
+        lambda s, w: MilestoneService(s).assign(LinearIssueService(s).create(w[2].id, "one").id, NUL),
+        lambda s, w: MilestoneService(s).get_by_name(w[2].id, NUL),
+        lambda s, w: MilestoneService(s).create(w[2].id, NUL),
+        lambda s, w: MilestoneService(s).create(w[2].id, "ok", description=NUL),
+        lambda s, w: InitiativeService(s).get(NUL),
+        lambda s, w: InitiativeService(s).update(NUL, status="Active"),
+        lambda s, w: InitiativeService(s).link_project(NUL, w[2].id),
+        lambda s, w: InitiativeService(s).create(w[0].id, NUL),
+        lambda s, w: InitiativeService(s).create(w[0].id, "ok", description=NUL),
+        lambda s, w: InitiativeService(s).create(w[0].id, "ok", content=NUL),
+    ],
+)
+def test_nul_bytes_and_garbage_are_domain_errors_not_driver_errors(session, world, call):
+    with pytest.raises(DomainError):
+        call(session, world)
+
+
+def test_uuid_lookups_accept_canonical_variants_and_name_filter_ignores_nul(session, world):
+    wea, _, app, _, _ = world
+    ms = MilestoneService(session)
+    beta = ms.create(app.id, "Beta")
+    item = InitiativeService(session).create(wea.id, "Launch")
+
+    assert ms.get(f"  {beta.uuid.upper()} ").id == beta.id
+    assert InitiativeService(session).get(item.uuid.upper()).id == item.id
+    assert ms.issues_in(app.id, NUL) == []
+    with pytest.raises(DomainError):
+        ms.get("x" * 500)

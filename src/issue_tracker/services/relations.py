@@ -8,12 +8,13 @@ edges are checked for cycles. Legacy issue_dependencies keep their own contract.
 from __future__ import annotations
 
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from issue_tracker.domain.models import RELATION_TYPES, Issue, IssueRelation
 from issue_tracker.repositories.store import record_event
 from issue_tracker.services.tracker import DomainError
+from issue_tracker.services.validation import canonical_uuid, cap_actor
 
 
 def _ident(issue: Issue) -> str:
@@ -37,6 +38,7 @@ class RelationService:
             raise DomainError(f"{_ident(source)} already has a '{type_}' relation to {_ident(target)}")
         if type_ == "blocks" and self._blocks_path(start=target.id, goal=source.id):
             raise DomainError("This blocks relation would create a cycle")
+        actor = cap_actor(actor)
         relation = IssueRelation(issue_id=source.id, related_issue_id=target.id, type=type_)
         self.session.add(relation)
         try:
@@ -44,10 +46,17 @@ class RelationService:
         except IntegrityError as exc:  # a concurrent create of the same edge
             self.session.rollback()
             raise DomainError(f"{_ident(source)} already has a '{type_}' relation to {_ident(target)}") from exc
-        message = f"Relation {type_} {_ident(source)} -> {_ident(target)} added ({relation.uuid})"
-        record_event(self.session, source.id, "relation", message, actor)
-        record_event(self.session, target.id, "relation", message, actor)
-        self.session.commit()
+        except SQLAlchemyError:
+            self.session.rollback()
+            raise
+        try:
+            message = f"Relation {type_} {_ident(source)} -> {_ident(target)} added ({relation.uuid})"
+            record_event(self.session, source.id, "relation", message, actor)
+            record_event(self.session, target.id, "relation", message, actor)
+            self.session.commit()
+        except SQLAlchemyError:
+            self.session.rollback()
+            raise
         return relation
 
     def delete(self, relation_uuid: str, actor: str | None = None) -> None:
@@ -55,14 +64,20 @@ class RelationService:
         source, target = relation.issue, relation.related_issue
         if relation.type == "duplicate" and source.state is not None and source.state.type == "duplicate":
             raise DomainError(f"{_ident(source)} is in a duplicate state; move it out before removing the relation")
+        actor = cap_actor(actor)
         message = f"Relation {relation.type} {_ident(source)} -> {_ident(target)} removed ({relation.uuid})"
-        self.session.delete(relation)
-        record_event(self.session, source.id, "relation", message, actor)
-        record_event(self.session, target.id, "relation", message, actor)
-        self.session.commit()
+        try:
+            self.session.delete(relation)
+            record_event(self.session, source.id, "relation", message, actor)
+            record_event(self.session, target.id, "relation", message, actor)
+            self.session.commit()
+        except SQLAlchemyError:
+            self.session.rollback()
+            raise
 
     def get(self, relation_uuid: str) -> IssueRelation:
-        relation = self.session.scalar(select(IssueRelation).where(IssueRelation.uuid == (relation_uuid or "").strip()))
+        key = canonical_uuid(relation_uuid)  # garbage (e.g. NUL bytes) never reaches the driver
+        relation = None if key is None else self.session.scalar(select(IssueRelation).where(IssueRelation.uuid == key))
         if relation is None:
             raise DomainError("Relation was not found")
         return relation

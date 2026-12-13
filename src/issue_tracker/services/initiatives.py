@@ -8,8 +8,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from issue_tracker.domain.models import INITIATIVE_STATUSES, Initiative, InitiativeProject, Team
-from issue_tracker.services.milestones import linear_project
+from issue_tracker.services.milestones import linear_project, reject_nul
 from issue_tracker.services.tracker import DomainError
+from issue_tracker.services.validation import canonical_uuid
 
 _UNSET = object()
 
@@ -64,7 +65,10 @@ class InitiativeService:
         return list(self.session.scalars(stmt))
 
     def get(self, initiative_uuid: str) -> Initiative:
-        initiative = self.session.scalar(select(Initiative).where(Initiative.uuid == (initiative_uuid or "").strip()))
+        key = canonical_uuid(initiative_uuid)  # garbage (e.g. NUL bytes) never reaches the driver
+        initiative = None
+        if key is not None:
+            initiative = self.session.scalar(select(Initiative).where(Initiative.uuid == key))
         if initiative is None:
             raise DomainError("Initiative was not found")
         return initiative
@@ -87,6 +91,7 @@ class InitiativeService:
         name = (name or "").strip()
         if not name:
             raise DomainError("Initiative name is required")
+        reject_nul(name, "Initiative name")
         if len(name) > 160:
             raise DomainError("Initiative name must be 160 characters or fewer")
         return name
@@ -95,6 +100,8 @@ class InitiativeService:
     def _apply(initiative: Initiative, description: object, content: object, status: object) -> None:
         if description is not None and len(str(description)) > 255:
             raise DomainError("Initiative description must be 255 characters or fewer")
+        reject_nul(description, "Initiative description")
+        reject_nul(content, "Initiative content")
         if status not in INITIATIVE_STATUSES:
             raise DomainError(f"Initiative status must be one of {', '.join(INITIATIVE_STATUSES)}")
         initiative.description = (str(description) if description else None)

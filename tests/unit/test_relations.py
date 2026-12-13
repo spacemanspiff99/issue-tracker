@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
 from issue_tracker.domain.enums import IssueStatus
+from issue_tracker.domain.models import IssueEvent
+from issue_tracker.services import relations as relations_module
 from issue_tracker.services.linear_issues import LinearIssueService
 from issue_tracker.services.relations import RelationService
 from issue_tracker.services.teams import WEA_STATES, TeamService
@@ -101,3 +105,85 @@ def test_duplicate_state_needs_a_duplicate_relation_and_keeps_it(session, world)
         rel.delete(edge.uuid)
     issues.update(b.id, state_id=TeamService(session).get_state(wea.id, "Planned").id)
     rel.delete(edge.uuid)
+
+
+def _relation_events(session, issue_id):
+    stmt = select(IssueEvent).where(IssueEvent.issue_id == issue_id, IssueEvent.event_type == "relation")
+    return list(session.scalars(stmt.order_by(IssueEvent.id)))
+
+
+def test_long_actor_is_capped_on_create_and_delete(session, world):
+    _, a, b, _, _ = world
+    rel = RelationService(session)
+    edge = rel.create(a.id, b.id, "related", actor="  " + "x" * 200 + "  ")
+    rel.delete(edge.uuid, actor="y" * 200)
+
+    for issue_id in (a.id, b.id):
+        assert [e.actor for e in _relation_events(session, issue_id)] == ["x" * 120, "y" * 120]
+    # The session is still usable after the writes.
+    assert rel.create(a.id, b.id, "blocks").type == "blocks"
+
+
+def test_blank_actor_becomes_none(session, world):
+    _, a, b, _, _ = world
+    rel = RelationService(session)
+    edge = rel.create(a.id, b.id, "related", actor="   ")
+    rel.delete(edge.uuid, actor="")
+    assert [e.actor for e in _relation_events(session, a.id)] == [None, None]
+
+
+@pytest.mark.parametrize("bad", ["abc\x00def", "\x00", "a" * 5000, "not-a-uuid", "12345678-1234-1234-1234-12345678901"])
+def test_garbage_relation_uuid_is_a_domain_error(session, world, bad):
+    _, a, b, _, _ = world
+    rel = RelationService(session)
+    edge = rel.create(a.id, b.id, "blocks")
+    with pytest.raises(DomainError, match="Relation was not found"):
+        rel.get(bad)
+    with pytest.raises(DomainError, match="Relation was not found"):
+        rel.delete(bad)
+    # The session stays usable after each refusal.
+    assert [r.uuid for r in rel.relations(a.id)] == [edge.uuid]
+    rel.create(a.id, b.id, "related")
+
+
+def test_uppercase_and_padded_relation_uuid_still_resolves(session, world):
+    _, a, b, _, _ = world
+    rel = RelationService(session)
+    edge = rel.create(a.id, b.id, "blocks")
+    assert rel.get(edge.uuid.upper()).id == edge.id
+    assert rel.get(f"  {edge.uuid}  ").id == edge.id
+    rel.delete(edge.uuid.upper())
+    assert rel.relations(a.id) == []
+
+
+def test_create_rolls_back_and_reraises_on_database_error(session, world, monkeypatch):
+    _, a, b, _, _ = world
+
+    def boom(*args, **kwargs):
+        raise SQLAlchemyError("simulated failure")
+
+    monkeypatch.setattr(relations_module, "record_event", boom)
+    with pytest.raises(SQLAlchemyError):
+        RelationService(session).create(a.id, b.id, "blocks", actor="mcp")
+    monkeypatch.undo()
+    rel = RelationService(session)
+    assert rel.relations(a.id) == []
+    assert rel.create(a.id, b.id, "blocks").type == "blocks"
+
+
+def test_delete_rolls_back_and_reraises_on_database_error(session, world, monkeypatch):
+    _, a, b, _, _ = world
+    rel = RelationService(session)
+    edge = rel.create(a.id, b.id, "blocks")
+    uuid = edge.uuid
+
+    def boom(*args, **kwargs):
+        raise SQLAlchemyError("simulated failure")
+
+    monkeypatch.setattr(relations_module, "record_event", boom)
+    with pytest.raises(SQLAlchemyError):
+        rel.delete(uuid, actor="mcp")
+    monkeypatch.undo()
+    assert rel.get(uuid).type == "blocks"
+    rel.delete(uuid)
+    assert rel.relations(a.id) == []
