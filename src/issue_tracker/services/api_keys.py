@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from issue_tracker.config import secret_is_default
 from issue_tracker.domain.models import ApiKey, Team
 from issue_tracker.services.tracker import DomainError
+from issue_tracker.services.validation import canonical_uuid
 
 KEY_PREFIX = "it_"
 # last_used_at is written at most once per minute per key (ADR 0204 §7), not on every request.
@@ -55,6 +56,8 @@ class ApiKeyService:
         name = (name or "").strip()
         if not name:
             raise DomainError("API key name is required")
+        if "\x00" in name:  # PostgreSQL would raise a driver DataError
+            raise DomainError("API key name must not contain NUL bytes")
         if len(name) > 120:
             raise DomainError("API key name must be 120 characters or fewer")
         plaintext = KEY_PREFIX + secrets.token_urlsafe(32)
@@ -84,7 +87,8 @@ class ApiKeyService:
         return list(self.session.scalars(select(ApiKey).where(ApiKey.team_id == team_id).order_by(ApiKey.id)))
 
     def revoke(self, key_uuid: str) -> ApiKey:
-        key = self.session.scalar(select(ApiKey).where(ApiKey.uuid == (key_uuid or "").strip()))
+        key_uuid = canonical_uuid(key_uuid)  # garbage (e.g. NUL bytes) never reaches the driver
+        key = None if key_uuid is None else self.session.scalar(select(ApiKey).where(ApiKey.uuid == key_uuid))
         if key is None:
             raise DomainError("API key was not found")
         if key.revoked_at is None:

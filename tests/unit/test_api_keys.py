@@ -151,3 +151,38 @@ def test_startup_warns_when_secret_is_a_placeholder(monkeypatch, secret, warns):
     finally:
         get_settings.cache_clear()
     assert any("APP_SECRET_KEY" in m for m in seen) is warns
+
+
+@pytest.mark.parametrize("value", ["\x00", "abc\x00def", "x" * 500, "not-a-uuid", "", None])
+def test_revoke_refuses_garbage_uuids_as_domain_error(session, team, value):
+    """PostgreSQL raises a driver DataError on NUL bytes; garbage must be a clean DomainError."""
+    with pytest.raises(DomainError):
+        ApiKeyService(session, SECRET).revoke(value)
+
+
+def test_revoke_accepts_uppercase_or_padded_uuid(session, team):
+    service = ApiKeyService(session, SECRET)
+    created = service.create(team.id, "relay67")
+    assert service.revoke(f"  {created.key.uuid.upper()} ").revoked_at is not None
+
+
+@pytest.mark.parametrize("name", ["a\x00b", "\x00"])
+def test_create_refuses_nul_bytes_in_name(session, team, name):
+    with pytest.raises(DomainError):
+        ApiKeyService(session, SECRET).create(team.id, name)
+    assert session.query(ApiKey).count() == 0
+
+
+def test_create_name_length_is_counted_in_characters(session, team):
+    service = ApiKeyService(session, SECRET)
+    assert len(service.create(team.id, "é" * 120).key.name) == 120
+    with pytest.raises(DomainError):
+        service.create(team.id, "é" * 121)
+
+
+@pytest.mark.parametrize(
+    "header", ["\x00", "Bearer \x00", "x" * 100_000, "\xff\xfe", "Bearer", "Bearer\tabc", "it_\x00" * 50]
+)
+def test_authenticate_garbage_headers_return_none(session, team, header):
+    ApiKeyService(session, SECRET).create(team.id, "weather-app")
+    assert ApiKeyService(session, SECRET).authenticate(header) is None
