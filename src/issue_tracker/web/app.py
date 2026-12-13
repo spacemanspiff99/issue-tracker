@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.status import HTTP_303_SEE_OTHER
 
-from issue_tracker.config import get_settings
+from issue_tracker.config import get_settings, secret_is_default
 from issue_tracker.db import check_database, get_session
 from issue_tracker.logging import configure_logging
 from issue_tracker.repositories.store import Repository
@@ -199,6 +199,11 @@ def sprint_detail_response(
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings, service="app")
+    if secret_is_default(settings.app_secret_key):
+        LOGGER.warning(
+            "APP_SECRET_KEY is the committed default: session cookies can be forged, and API keys and "
+            "upload URLs are disabled until a random secret is set"
+        )
     app = FastAPI(title="Issue Tracker")
     app.add_middleware(
         SessionMiddleware,
