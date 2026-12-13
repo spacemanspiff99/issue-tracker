@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -112,6 +113,8 @@ class LabelService:
         self.session.flush()
         after = sorted(link.label.name for link in issue.label_links)
         if after != before:
+            # Link rows do not touch the issues row, so bump updated_at here (ADR 0204 §2).
+            issue.updated_at = datetime.now(UTC)
             message = f"Labels changed from [{', '.join(before)}] to [{', '.join(after)}]"
             record_event(self.session, issue.id, "labels", message, actor)
         self.session.commit()
