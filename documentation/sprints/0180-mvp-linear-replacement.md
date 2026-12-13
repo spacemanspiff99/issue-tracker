@@ -2,6 +2,8 @@
 
 Status: active. Tracker sprint `0180` (created 2026-11-17) holds issues `0181`–`0204` plus `0176`, `0144`, `0145`, `0152`. IDs match this plan. `0195` is the test-isolation follow-up, and `0204` is the ADR.
 
+Open owner decisions (live deploy SHA, HTTPS, Kopia, advisor pin): [`0180-owner-decisions-2026-12-12.md`](0180-owner-decisions-2026-12-12.md).
+
 Created: 2026-11-17
 
 Recommended model/reasoning: `deep` (Claude Opus at high effort, GPT-5.5 `high`). The work touches tracker state integrity, MCP contracts, backups, and deployment.
