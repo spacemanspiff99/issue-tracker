@@ -8,11 +8,23 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from issue_tracker.services.tracker import DomainError
+
 MAX_ACTOR = 120  # IssueEvent.actor and Comment.author_name are VARCHAR(120)
 
 
+def reject_nul(value: object, field: str) -> None:
+    """PostgreSQL text columns refuse NUL bytes with a driver DataError; refuse them as a DomainError."""
+    if isinstance(value, str) and "\x00" in value:
+        raise DomainError(f"{field} must not contain NUL bytes")
+
+
 def cap_actor(name: str | None) -> str | None:
-    """Strip and cap an actor or author name to the column width; blank becomes None."""
+    """Strip and cap an actor or author name to the column width; blank becomes None.
+
+    NUL bytes are refused as a DomainError, because PostgreSQL would raise a driver DataError.
+    """
+    reject_nul(name, "Actor")
     cleaned = (name or "").strip()[:MAX_ACTOR].strip()
     return cleaned or None
 

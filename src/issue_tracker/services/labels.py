@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from issue_tracker.domain.models import Issue, IssueLabelLink, Label, Team
 from issue_tracker.repositories.store import record_event
 from issue_tracker.services.tracker import DomainError
+from issue_tracker.services.validation import cap_actor
 
 _COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
@@ -58,6 +59,7 @@ class LabelService:
 
     def set_issue_labels(self, issue_id: int, label_ids: list[int], actor: str | None = None) -> Issue:
         """Replace the issue's labels (Linear issueUpdate labelIds semantics)."""
+        actor = cap_actor(actor)  # capped to IssueEvent.actor; NUL bytes refused
         issue = self._linear_issue(issue_id)
         labels = self._team_labels(issue, label_ids)
         before = sorted(link.label.name for link in issue.label_links)
@@ -66,6 +68,7 @@ class LabelService:
         return issue
 
     def add_issue_labels(self, issue_id: int, label_ids: list[int], actor: str | None = None) -> Issue:
+        actor = cap_actor(actor)  # capped to IssueEvent.actor; NUL bytes refused
         issue = self._linear_issue(issue_id)
         labels = self._team_labels(issue, label_ids)
         before = sorted(link.label.name for link in issue.label_links)
@@ -77,6 +80,7 @@ class LabelService:
         return issue
 
     def remove_issue_labels(self, issue_id: int, label_ids: list[int], actor: str | None = None) -> Issue:
+        actor = cap_actor(actor)  # capped to IssueEvent.actor; NUL bytes refused
         issue = self._linear_issue(issue_id)
         before = sorted(link.label.name for link in issue.label_links)
         drop = set(label_ids)

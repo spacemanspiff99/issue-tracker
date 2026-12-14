@@ -18,6 +18,7 @@ from issue_tracker.domain.models import Issue, IssueRelation, Team, WorkflowStat
 from issue_tracker.repositories.store import Repository, record_event
 from issue_tracker.services.teams import TeamService
 from issue_tracker.services.tracker import DomainError, slugify
+from issue_tracker.services.validation import cap_actor, reject_nul
 
 _UNSET = object()
 
@@ -40,6 +41,9 @@ class LinearIssueService:
         parent_id: int | None = None,
         actor: str | None = None,
     ) -> Issue:
+        actor = cap_actor(actor)  # capped to IssueEvent.actor and closed_by; NUL bytes refused
+        reject_nul(title, "Issue title")
+        reject_nul(description, "Issue description")
         project = self.repo.get_project(project_id)
         if project.team_id is None:
             raise DomainError("Project is not in a Linear team; use the legacy issue form")
@@ -91,6 +95,9 @@ class LinearIssueService:
         sort_order: object = _UNSET,
         actor: str | None = None,
     ) -> Issue:
+        actor = cap_actor(actor)  # capped to IssueEvent.actor and closed_by; NUL bytes refused
+        reject_nul(title, "Issue title")
+        reject_nul(description, "Issue description")
         issue = self.get(issue_id)
         team = self.teams.get_team(issue.team_id)
         before = (issue.title, issue.description, issue.priority, issue.sort_order, issue.parent_id, issue.state_id)

@@ -3,6 +3,10 @@
 relations(issue) are edges where the issue is the source; inverse_relations(issue) are edges where
 it is the target. A repeated (source, target, type) create is an error, as in Linear. Only blocks
 edges are checked for cycles. Legacy issue_dependencies keep their own contract.
+
+Every method takes an optional team_id. API callers pass the team of their key, and then an issue
+or relation of another team behaves exactly as if it did not exist. Web and stdio MCP callers have
+no team scope and omit it.
 """
 
 from __future__ import annotations
@@ -25,11 +29,20 @@ class RelationService:
     def __init__(self, session: Session):
         self.session = session
 
-    def create(self, issue_id: int, related_issue_id: int, type_: str, actor: str | None = None) -> IssueRelation:
+    def create(
+        self,
+        issue_id: int,
+        related_issue_id: int,
+        type_: str,
+        actor: str | None = None,
+        *,
+        team_id: int | None = None,
+    ) -> IssueRelation:
         if type_ not in RELATION_TYPES:
             raise DomainError(f"Relation type must be one of {', '.join(RELATION_TYPES)}")
-        source = self._linear_issue(issue_id)
-        target = self._linear_issue(related_issue_id)
+        actor = cap_actor(actor)
+        source = self._linear_issue(issue_id, team_id)
+        target = self._linear_issue(related_issue_id, team_id)
         if source.id == target.id:
             raise DomainError("An issue cannot be related to itself")
         if source.team_id != target.team_id:
@@ -38,7 +51,6 @@ class RelationService:
             raise DomainError(f"{_ident(source)} already has a '{type_}' relation to {_ident(target)}")
         if type_ == "blocks" and self._blocks_path(start=target.id, goal=source.id):
             raise DomainError("This blocks relation would create a cycle")
-        actor = cap_actor(actor)
         relation = IssueRelation(issue_id=source.id, related_issue_id=target.id, type=type_)
         self.session.add(relation)
         try:
@@ -59,12 +71,12 @@ class RelationService:
             raise
         return relation
 
-    def delete(self, relation_uuid: str, actor: str | None = None) -> None:
-        relation = self.get(relation_uuid)
+    def delete(self, relation_uuid: str, actor: str | None = None, *, team_id: int | None = None) -> None:
+        actor = cap_actor(actor)
+        relation = self.get(relation_uuid, team_id=team_id)
         source, target = relation.issue, relation.related_issue
         if relation.type == "duplicate" and source.state is not None and source.state.type == "duplicate":
             raise DomainError(f"{_ident(source)} is in a duplicate state; move it out before removing the relation")
-        actor = cap_actor(actor)
         message = f"Relation {relation.type} {_ident(source)} -> {_ident(target)} removed ({relation.uuid})"
         try:
             self.session.delete(relation)
@@ -75,20 +87,25 @@ class RelationService:
             self.session.rollback()
             raise
 
-    def get(self, relation_uuid: str) -> IssueRelation:
+    def get(self, relation_uuid: str, *, team_id: int | None = None) -> IssueRelation:
         key = canonical_uuid(relation_uuid)  # garbage (e.g. NUL bytes) never reaches the driver
-        relation = None if key is None else self.session.scalar(select(IssueRelation).where(IssueRelation.uuid == key))
+        relation = None
+        if key is not None:
+            stmt = select(IssueRelation).where(IssueRelation.uuid == key)
+            if team_id is not None:  # both ends are always in the same team
+                stmt = stmt.join(Issue, IssueRelation.issue_id == Issue.id).where(Issue.team_id == team_id)
+            relation = self.session.scalar(stmt)
         if relation is None:
             raise DomainError("Relation was not found")
         return relation
 
-    def relations(self, issue_id: int) -> list[IssueRelation]:
-        issue = self._linear_issue(issue_id)
+    def relations(self, issue_id: int, *, team_id: int | None = None) -> list[IssueRelation]:
+        issue = self._linear_issue(issue_id, team_id)
         stmt = select(IssueRelation).where(IssueRelation.issue_id == issue.id).order_by(IssueRelation.id)
         return list(self.session.scalars(stmt))
 
-    def inverse_relations(self, issue_id: int) -> list[IssueRelation]:
-        issue = self._linear_issue(issue_id)
+    def inverse_relations(self, issue_id: int, *, team_id: int | None = None) -> list[IssueRelation]:
+        issue = self._linear_issue(issue_id, team_id)
         return list(
             self.session.scalars(
                 select(IssueRelation).where(IssueRelation.related_issue_id == issue.id).order_by(IssueRelation.id)
@@ -124,9 +141,9 @@ class RelationService:
             )
         return False
 
-    def _linear_issue(self, issue_id: int) -> Issue:
+    def _linear_issue(self, issue_id: int, team_id: int | None = None) -> Issue:
         issue = self.session.get(Issue, issue_id)
-        if issue is None:
+        if issue is None or (team_id is not None and issue.team_id != team_id):
             raise DomainError("Issue was not found")
         if issue.team_id is None:
             raise DomainError("Issue is not in a Linear team; legacy issues use dependencies")

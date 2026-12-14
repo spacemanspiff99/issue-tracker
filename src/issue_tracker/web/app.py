@@ -33,6 +33,7 @@ from issue_tracker.services.tracker import (
     SprintService,
     display_id,
 )
+from issue_tracker.web.api_auth import install_api_auth
 from issue_tracker.web.security import (
     clear_failed_login,
     hash_password,
@@ -205,6 +206,7 @@ def create_app() -> FastAPI:
             "upload URLs are disabled until a random secret is set"
         )
     app = FastAPI(title="Issue Tracker")
+    install_api_auth(app)
     app.add_middleware(
         SessionMiddleware,
         secret_key=settings.app_secret_key,
