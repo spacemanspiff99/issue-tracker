@@ -1,4 +1,8 @@
-"""Minimal initiatives (ADR 0204, issue 0194)."""
+"""Minimal initiatives (ADR 0204, issue 0194).
+
+Lookups by uuid take an optional team_id. API callers pass the team of their key, and then an
+initiative or project of another team behaves exactly as if it did not exist.
+"""
 
 from __future__ import annotations
 
@@ -8,9 +12,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from issue_tracker.domain.models import INITIATIVE_STATUSES, Initiative, InitiativeProject, Team
-from issue_tracker.services.milestones import linear_project, reject_nul
+from issue_tracker.services.milestones import linear_project
 from issue_tracker.services.tracker import DomainError
-from issue_tracker.services.validation import canonical_uuid
+from issue_tracker.services.validation import canonical_uuid, reject_nul
 
 _UNSET = object()
 
@@ -45,8 +49,9 @@ class InitiativeService:
         content: object = _UNSET,
         status: object = _UNSET,
         target_date: object = _UNSET,
+        team_id: int | None = None,
     ) -> Initiative:
-        initiative = self.get(initiative_uuid)
+        initiative = self.get(initiative_uuid, team_id=team_id)
         if name is not _UNSET:
             initiative.name = self._name(str(name or ""))
         if target_date is not _UNSET:
@@ -64,19 +69,22 @@ class InitiativeService:
         stmt = select(Initiative).where(Initiative.team_id == team_id).order_by(Initiative.id)
         return list(self.session.scalars(stmt))
 
-    def get(self, initiative_uuid: str) -> Initiative:
+    def get(self, initiative_uuid: str, *, team_id: int | None = None) -> Initiative:
         key = canonical_uuid(initiative_uuid)  # garbage (e.g. NUL bytes) never reaches the driver
         initiative = None
         if key is not None:
-            initiative = self.session.scalar(select(Initiative).where(Initiative.uuid == key))
+            stmt = select(Initiative).where(Initiative.uuid == key)
+            if team_id is not None:
+                stmt = stmt.where(Initiative.team_id == team_id)
+            initiative = self.session.scalar(stmt)
         if initiative is None:
             raise DomainError("Initiative was not found")
         return initiative
 
-    def link_project(self, initiative_uuid: str, project_id: int) -> Initiative:
+    def link_project(self, initiative_uuid: str, project_id: int, *, team_id: int | None = None) -> Initiative:
         """Link a project; linking it again succeeds without change."""
-        initiative = self.get(initiative_uuid)
-        project = linear_project(self.session, project_id)
+        initiative = self.get(initiative_uuid, team_id=team_id)
+        project = linear_project(self.session, project_id, team_id)
         if project.team_id != initiative.team_id:
             raise DomainError("Project belongs to another team")
         exists = self.session.get(InitiativeProject, (initiative.id, project.id))

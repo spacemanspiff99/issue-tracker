@@ -8,7 +8,7 @@ import logging
 import pytest
 
 from issue_tracker.config import DEFAULT_SECRET_KEY, secret_is_default
-from issue_tracker.domain.models import ApiKey
+from issue_tracker.domain.models import ApiKey, Team
 from issue_tracker.services.api_keys import ApiKeyService, parse_authorization
 from issue_tracker.services.recovery_bundle import RecoveryBundleService
 from issue_tracker.services.teams import WEA_STATES, TeamService
@@ -70,14 +70,14 @@ def test_authenticate_rejects_missing_or_unknown(session, team, header):
 def test_revoked_keys_stop_working_and_revoke_is_idempotent(session, team):
     service = ApiKeyService(session, SECRET)
     created = service.create(team.id, "matterhub")
-    revoked = service.revoke(created.key.uuid)
+    revoked = service.revoke(team.id, created.key.uuid)
     stamp = revoked.revoked_at
 
     assert service.authenticate(created.plaintext) is None
-    assert service.revoke(created.key.uuid).revoked_at == stamp
+    assert service.revoke(team.id, created.key.uuid).revoked_at == stamp
     assert [k.name for k in service.list(team.id)] == ["matterhub"]
     with pytest.raises(DomainError):
-        service.revoke("missing")
+        service.revoke(team.id, "missing")
 
 
 def test_keys_are_unique_per_create(session, team):
@@ -157,13 +157,13 @@ def test_startup_warns_when_secret_is_a_placeholder(monkeypatch, secret, warns):
 def test_revoke_refuses_garbage_uuids_as_domain_error(session, team, value):
     """PostgreSQL raises a driver DataError on NUL bytes; garbage must be a clean DomainError."""
     with pytest.raises(DomainError):
-        ApiKeyService(session, SECRET).revoke(value)
+        ApiKeyService(session, SECRET).revoke(team.id, value)
 
 
 def test_revoke_accepts_uppercase_or_padded_uuid(session, team):
     service = ApiKeyService(session, SECRET)
     created = service.create(team.id, "relay67")
-    assert service.revoke(f"  {created.key.uuid.upper()} ").revoked_at is not None
+    assert service.revoke(team.id, f"  {created.key.uuid.upper()} ").revoked_at is not None
 
 
 @pytest.mark.parametrize("name", ["a\x00b", "\x00"])
@@ -186,3 +186,32 @@ def test_create_name_length_is_counted_in_characters(session, team):
 def test_authenticate_garbage_headers_return_none(session, team, header):
     ApiKeyService(session, SECRET).create(team.id, "weather-app")
     assert ApiKeyService(session, SECRET).authenticate(header) is None
+
+
+def test_revoke_is_scoped_to_the_team(session, team):
+    """A key can only be revoked within its own team; another team's key is not found."""
+    other = TeamService(session).create_team("OTH", "Other", [("Todo", "unstarted", "#000000")], "Todo")
+    service = ApiKeyService(session, SECRET)
+    theirs = service.create(other.id, "other-key")
+
+    with pytest.raises(DomainError, match="not found"):
+        service.revoke(team.id, theirs.key.uuid)
+    session.refresh(theirs.key)
+    assert theirs.key.revoked_at is None
+    assert service.authenticate(theirs.plaintext) is not None
+    assert service.revoke(other.id, theirs.key.uuid).revoked_at is not None
+
+
+def test_authenticate_never_commits_the_callers_pending_work(session, team):
+    """last_used_at is written on a side session, so the caller's pending objects stay uncommitted."""
+    created = ApiKeyService(session, SECRET).create(team.id, "relay67")
+    session.add(Team(key="PEND", name="Pending work"))
+
+    key = ApiKeyService(session, SECRET).authenticate(created.plaintext)
+    assert key is not None and key.last_used_at is not None
+    assert key not in session.dirty
+    session.rollback()
+
+    assert session.query(Team).filter_by(key="PEND").count() == 0
+    session.refresh(created.key)
+    assert created.key.last_used_at is not None  # the side write itself was committed

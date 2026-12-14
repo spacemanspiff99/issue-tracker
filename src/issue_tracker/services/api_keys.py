@@ -3,6 +3,9 @@
 The plaintext key is returned exactly once, by create(). Only its SHA-256 hex digest is stored.
 Keys are accepted raw or as "Bearer <key>". Keys cannot be created while APP_SECRET_KEY is the
 committed default, because the deployment is not yet hardened (ADR 0204 §7).
+
+A key belongs to one team. Callers take the team from the authenticated key, never from request
+arguments, and revoke() only finds keys within the given team.
 """
 
 from __future__ import annotations
@@ -12,8 +15,9 @@ import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from issue_tracker.config import secret_is_default
 from issue_tracker.domain.models import ApiKey, Team
@@ -67,7 +71,17 @@ class ApiKeyService:
         return CreatedKey(key, plaintext)
 
     def authenticate(self, authorization: str | None) -> ApiKey | None:
-        """The active key for this header, or None. Records last_used_at on success."""
+        """The active key for this header, or None. Records last_used_at on success.
+
+        This never commits (or flushes) the caller's session: last_used_at is written through a
+        separate short-lived session on the same engine, so work the caller has pending is neither
+        committed nor rolled back here.
+
+        Caveat: the isolation relies on the engine handing the side session its own connection, as
+        PostgreSQL (and any pooled engine) does. Under in-memory SQLite with StaticPool, both sessions
+        share one DBAPI connection, so the side commit also commits anything the caller has already
+        flushed (unflushed pending objects are still safe). Production runs on PostgreSQL.
+        """
         plaintext = parse_authorization(authorization)
         if plaintext is None:
             return None
@@ -79,16 +93,21 @@ class ApiKeyService:
         if last is not None and last.tzinfo is None:  # SQLite returns naive UTC values
             last = last.replace(tzinfo=UTC)
         if last is None or now - last >= LAST_USED_RESOLUTION:
-            key.last_used_at = now
-            self.session.commit()
+            with Session(bind=self.session.get_bind()) as side:
+                side.execute(update(ApiKey).where(ApiKey.id == key.id).values(last_used_at=now))
+                side.commit()
+            set_committed_value(key, "last_used_at", now)  # not dirty in the caller's session
         return key
 
     def list(self, team_id: int) -> list[ApiKey]:
         return list(self.session.scalars(select(ApiKey).where(ApiKey.team_id == team_id).order_by(ApiKey.id)))
 
-    def revoke(self, key_uuid: str) -> ApiKey:
+    def revoke(self, team_id: int, key_uuid: str) -> ApiKey:
+        """Revoke a key of this team. A key of another team is reported as not found."""
         key_uuid = canonical_uuid(key_uuid)  # garbage (e.g. NUL bytes) never reaches the driver
-        key = None if key_uuid is None else self.session.scalar(select(ApiKey).where(ApiKey.uuid == key_uuid))
+        key = None
+        if key_uuid is not None:
+            key = self.session.scalar(select(ApiKey).where(ApiKey.uuid == key_uuid, ApiKey.team_id == team_id))
         if key is None:
             raise DomainError("API key was not found")
         if key.revoked_at is None:
