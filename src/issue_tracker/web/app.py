@@ -6,9 +6,10 @@ from time import perf_counter
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.status import HTTP_303_SEE_OTHER
 
@@ -32,6 +33,12 @@ from issue_tracker.services.tracker import (
     ProjectService,
     SprintService,
     display_id,
+)
+from issue_tracker.services.uploads import (
+    INLINE_CONTENT_TYPES,
+    UploadRejected,
+    UploadService,
+    write_limited,
 )
 from issue_tracker.web.security import (
     clear_failed_login,
@@ -1037,11 +1044,86 @@ def create_app() -> FastAPI:
         sprint = SprintService(session).close_sprint(sprint_id)
         return RedirectResponse(f"/projects/{sprint.project_id}", status_code=HTTP_303_SEE_OTHER)
 
+    def upload_service(session: Session) -> UploadService:
+        return UploadService(session, settings.app_secret_key, settings.upload_dir, settings.app_base_url)
+
+    @app.put("/uploads/{upload_uuid}")
+    async def put_upload(request: Request, upload_uuid: str, session: Session = Depends(get_session)):
+        """Signed one-time upload target (ADR 0204 §4). exp and sig stay out of the request log,
+        which records only the route template."""
+        service = upload_service(session)
+        try:
+            upload = await run_in_threadpool(
+                service.verify_put,
+                upload_uuid,
+                request.query_params.get("exp"),
+                request.query_params.get("sig"),
+                request.headers.get("content-type"),
+                request.headers.get("content-length"),
+            )
+            temp = await run_in_threadpool(service.temp_path, upload)
+            await write_limited(request.stream(), temp, upload.size)
+            await run_in_threadpool(service.finalize, upload, temp)
+        except UploadRejected as exc:
+            return JSONResponse({"error": exc.message}, status_code=exc.status_code)
+        return Response(status_code=200)
+
+    @app.get("/assets/{upload_uuid}/{filename}")
+    def get_asset(request: Request, upload_uuid: str, filename: str, session: Session = Depends(get_session)):
+        """Serve a stored upload to a web session, or to an API key of the upload's team."""
+        not_found = JSONResponse({"error": "Not found"}, status_code=404, headers=ASSET_SECURITY_HEADERS)
+        service = upload_service(session)
+        if not _session_user_ok(request, session):
+            key_team_id = asset_api_key_team_id(request, session)
+            if key_team_id is None:
+                return JSONResponse(
+                    {"error": "Authentication required"}, status_code=401, headers=ASSET_SECURITY_HEADERS
+                )
+            try:
+                service.get(upload_uuid, team_id=key_team_id)  # other teams' uploads are not found
+            except DomainError:
+                return not_found
+        try:
+            upload, path = service.stored_asset(upload_uuid, filename)
+        except DomainError:
+            return not_found
+        inline = upload.content_type in INLINE_CONTENT_TYPES
+        return FileResponse(
+            path,
+            media_type=upload.content_type,
+            filename=upload.filename,
+            content_disposition_type="inline" if inline else "attachment",
+            headers=ASSET_SECURITY_HEADERS,
+        )
+
     @app.exception_handler(KeyError)
     def not_found(_: Request, exc: KeyError):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     return app
+
+
+ASSET_SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'",
+    "Cache-Control": "private, no-cache",
+}
+
+
+def _session_user_ok(request: Request, session: Session) -> bool:
+    username = request.session.get("username")
+    return bool(username) and AuthService(session).get_user(username) is not None
+
+
+def asset_api_key_team_id(request: Request, session: Session) -> int | None:
+    """SEAM for issue 0187 (HTTP API-key auth, branch feat/0187-http-auth).
+
+    Return the team id of a valid API key presented on this request, or None. Until the shared
+    Authorization dependency lands, no key is accepted here, so assets are served to web
+    sessions only. When wiring it, use the same dependency as /graphql (raw key or
+    "Bearer <key>", revoked keys refused) and never log the header.
+    """
+    return None
 
 
 def _route_template(request: Request) -> str:
