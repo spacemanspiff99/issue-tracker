@@ -13,6 +13,11 @@
 # PGDATABASE). The dump directory is on the host, outside any release, for the off-host
 # Kopia snapshot to pick up.
 #
+# Uploads (issue 0196): when UPLOAD_SRC and UPLOAD_BACKUP_DIR are set, every check also mirrors
+# the uploads volume into UPLOAD_BACKUP_DIR. Stored uploads are write-once files named by uuid,
+# so only new files are copied (through a temporary name, then renamed), nothing is ever
+# deleted from the mirror, and in-progress ".partial" files are skipped.
+#
 #   pg-dump-loop.sh          # loop forever (the service)
 #   pg-dump-loop.sh once     # one dump + prune, exit non-zero on failure (manual / tests)
 set -u
@@ -54,6 +59,35 @@ prune() {
     done
 }
 
+mirror_uploads() {
+  src="${UPLOAD_SRC:-}"
+  dest="${UPLOAD_BACKUP_DIR:-}"
+  [ -n "$src" ] && [ -n "$dest" ] || return 0
+  if [ ! -d "$src" ]; then
+    log "ERROR upload source $src is missing"
+    return 1
+  fi
+  mkdir -p "$dest" || return 1
+  copied=0
+  failed=0
+  for f in "$src"/*; do
+    [ -f "$f" ] || continue
+    name=$(basename "$f")
+    [ -e "$dest/$name" ] && continue
+    if cp "$f" "$dest/.$name.partial" && mv "$dest/.$name.partial" "$dest/$name"; then
+      copied=$((copied + 1))
+    else
+      rm -f "$dest/.$name.partial"
+      failed=$((failed + 1))
+    fi
+  done
+  if [ "$failed" -gt 0 ]; then
+    log "ERROR uploads mirror: $failed file(s) failed, $copied copied"
+    return 1
+  fi
+  log "uploads mirror ok: $copied new file(s)"
+}
+
 recent_dump_exists() {
   [ -n "$(find "$dir" -maxdepth 1 -name 'issue-tracker-*.dump' -mmin -"$((interval / 60))" 2>/dev/null)" ]
 }
@@ -63,6 +97,7 @@ mkdir -p "$dir" || exit 1
 if [ "${1:-}" = "once" ]; then
   dump_once || exit 1
   prune
+  mirror_uploads || exit 1
   exit 0
 fi
 
@@ -76,6 +111,7 @@ while true; do
     dump_once || log "will retry in ${check_every}s"
   fi
   prune
+  mirror_uploads || log "uploads mirror will retry in ${check_every}s"
   sleep "$check_every" &
   wait $!
 done
