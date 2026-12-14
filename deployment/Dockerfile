@@ -18,6 +18,10 @@ COPY alembic.ini /app/alembic.ini
 COPY migrations /app/migrations
 COPY documentation /app/documentation
 
+# Uploads (issue 0196): compose mounts a named volume here. Creating it owned by appuser lets
+# Docker initialise a new volume with that ownership.
+RUN mkdir -p /app/data/uploads && chown -R appuser:appuser /app/data
+
 USER appuser
 EXPOSE 8000
 CMD ["uvicorn", "issue_tracker.web.app:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

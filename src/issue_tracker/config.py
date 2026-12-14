@@ -34,6 +34,9 @@ class Settings(BaseModel):
     log_format: str = "json"
     # Full commit SHA of a pinned deploy (set by the deploy script); None for a dev checkout.
     deployed_sha: str | None = None
+    # Uploaded files (ADR 0204 §4, issue 0196). Compose mounts a named volume here; the db-backup
+    # service mirrors it into the backups directory.
+    upload_dir: str = "uploads"
 
 
 def _as_bool(value: str | None, default: bool) -> bool:
@@ -56,4 +59,5 @@ def get_settings() -> Settings:
         log_level=getenv("LOG_LEVEL", Settings().log_level),
         log_format=getenv("LOG_FORMAT", Settings().log_format),
         deployed_sha=getenv("DEPLOYED_SHA") or None,
+        upload_dir=getenv("UPLOAD_DIR") or Settings().upload_dir,
     )

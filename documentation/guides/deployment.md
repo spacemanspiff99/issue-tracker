@@ -110,6 +110,14 @@ docker exec it-restore-drill pg_restore --no-owner -U drill -d drill_test /backu
 docker stop it-restore-drill
 ```
 
+#### Uploads (issue 0196)
+
+Uploaded files (ADR 0204 §4) are stored under `UPLOAD_DIR=/app/data/uploads`, on the named volume `issue_tracker_uploads`. Compose prefixes it with the project name, so the live volume is `deployment_issue_tracker_uploads` and is separate from dev and UAT. The live volume is created empty by the first owner-approved live deploy that includes `0196`. No existing live volume or data changes before then.
+
+- Files are named by upload uuid only. The database row (`uploads`) holds the team, the sanitised filename, the content type and the size, so a file restore must be paired with the dump from the same day.
+- `db-backup` mounts the volume read-only and, on every hourly check, copies new files into `/home/akun/issue-tracker-live/backups/uploads/`. That directory is under the Kopia-snapshotted `backups/`. Stored uploads are write-once, so the mirror only adds files and never deletes or overwrites them. Look for `uploads mirror ok` in `docker logs deployment-db-backup-1`.
+- Restore drill: copy the mirrored files into a throwaway volume (`docker run --rm -v <scratch volume>:/u -v /home/akun/issue-tracker-live/backups/uploads:/b:ro alpine cp -a /b/. /u/`), never into the live volume.
+
 Restoring a dump into the live database is a destructive data operation: use `/data-refresh` with its `CONFIRM OVERWRITE` gate. Recorded drills: [`documentation/uat/2026-12-08-0186-restore-drill.md`](../uat/2026-12-08-0186-restore-drill.md).
 
 ### First cutover from the checkout (one time)

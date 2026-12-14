@@ -109,3 +109,44 @@ def test_dumps_inside_retention_window_are_never_pruned(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert len(_dumps(backups)) == 6
+
+
+def test_uploads_are_mirrored_once_and_never_deleted(tmp_path: Path) -> None:
+    """Issue 0196: the uploads volume is copied into the backups directory with each check."""
+    src = tmp_path / "uploads"
+    src.mkdir()
+    (src / "11111111-1111-4111-8111-111111111111").write_bytes(b"one")
+    (src / ".22222222-2222-4222-8222-222222222222.abcd.partial").write_bytes(b"in progress")
+    dest = tmp_path / "backup-uploads"
+    env = {"UPLOAD_SRC": str(src), "UPLOAD_BACKUP_DIR": str(dest)}
+
+    result, _ = _run(tmp_path, PG_DUMP_OK, **env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert sorted(p.name for p in dest.iterdir()) == ["11111111-1111-4111-8111-111111111111"]
+    assert "uploads mirror ok: 1 new file(s)" in result.stdout
+
+    # A mirrored file is never overwritten or removed; new files are added.
+    (src / "11111111-1111-4111-8111-111111111111").write_bytes(b"changed")
+    (src / "33333333-3333-4333-8333-333333333333").write_bytes(b"three")
+    (dest / "44444444-4444-4444-8444-444444444444").write_bytes(b"gone from source")
+    result, _ = _run(tmp_path, PG_DUMP_OK, **env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (dest / "11111111-1111-4111-8111-111111111111").read_bytes() == b"one"
+    assert (dest / "33333333-3333-4333-8333-333333333333").read_bytes() == b"three"
+    assert (dest / "44444444-4444-4444-8444-444444444444").exists()
+    assert not list(dest.glob(".*"))
+
+
+def test_missing_upload_source_fails_once_mode(tmp_path: Path) -> None:
+    result, backups = _run(
+        tmp_path, PG_DUMP_OK, UPLOAD_SRC=str(tmp_path / "absent"), UPLOAD_BACKUP_DIR=str(tmp_path / "dest")
+    )
+    assert result.returncode != 0
+    assert "upload source" in result.stdout
+    assert len(_dumps(backups)) == 1  # the database dump itself still succeeded
+
+
+def test_uploads_mirror_is_off_without_configuration(tmp_path: Path) -> None:
+    result, _ = _run(tmp_path, PG_DUMP_OK)
+    assert result.returncode == 0
+    assert "uploads mirror" not in result.stdout

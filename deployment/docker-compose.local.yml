@@ -56,6 +56,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_FORMAT: ${LOG_FORMAT:-json}
       DEPLOYED_SHA: ${DEPLOYED_SHA:-}
+      UPLOAD_DIR: /app/data/uploads
     ports:
       - "${APP_HTTP_PORT:-8001}:8000"
     volumes:
@@ -71,6 +72,10 @@ services:
       # Live releases set APP_DATA_DIR to a path outside the release so data survives redeploys.
       - ${APP_DATA_DIR:-..}/exports:/app/exports
       - ${APP_DATA_DIR:-..}/backups:/app/backups
+      # Uploaded files (issue 0196). A named volume, per compose project, so the live stack's
+      # volume (deployment_issue_tracker_uploads) is created by its next deploy and never shared
+      # with dev. db-backup mirrors it into ${APP_DATA_DIR}/backups/uploads.
+      - issue_tracker_uploads:/app/data/uploads
 
   # Scheduled pg_dump (issue 0186). Profile "backup": live-deploy.sh enables it for the live
   # stack only. Dumps land in ${APP_DATA_DIR}/backups/db on the host, outside any release.
@@ -91,8 +96,13 @@ services:
       BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-35}
       BACKUP_KEEP_MIN: ${BACKUP_KEEP_MIN:-30}
+      UPLOAD_SRC: /uploads
+      UPLOAD_BACKUP_DIR: /backups-uploads
     volumes:
       - ${APP_DATA_DIR:-..}/backups/db:/backups
+      # Uploads (issue 0196): read-only source, mirrored on every check into backups/uploads.
+      - issue_tracker_uploads:/uploads:ro
+      - ${APP_DATA_DIR:-..}/backups/uploads:/backups-uploads
       - ./scripts/pg-dump-loop.sh:/usr/local/bin/pg-dump-loop.sh:ro
     entrypoint: ["sh", "/usr/local/bin/pg-dump-loop.sh"]
 
@@ -115,6 +125,7 @@ services:
       APP_ENVIRONMENT: dev
       LOG_LEVEL: INFO
       LOG_FORMAT: json
+      UPLOAD_DIR: /app/data/uploads
     ports:
       - "8443:8443"
     volumes:
@@ -124,6 +135,7 @@ services:
       - ../documentation:/app/documentation
       - ../exports:/app/exports
       - ../backups:/app/backups
+      - issue_tracker_uploads:/app/data/uploads
     command:
       - uvicorn
       - issue_tracker.web.app:app
@@ -139,3 +151,4 @@ services:
 
 volumes:
   issue_tracker_pgdata:
+  issue_tracker_uploads:
