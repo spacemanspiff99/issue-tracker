@@ -16,6 +16,7 @@ from issue_tracker.config import get_settings
 from issue_tracker.db import get_session
 from issue_tracker.domain.models import Upload
 from issue_tracker.logging import JsonFormatter
+from issue_tracker.services.api_keys import ApiKeyService
 from issue_tracker.services.teams import WEA_STATES, TeamService
 from issue_tracker.services.uploads import UploadService
 from issue_tracker.web import app as web_app
@@ -218,12 +219,40 @@ def test_api_key_seam_is_team_scoped(env, monkeypatch):
     assert own.status_code == 200 and own.content == PNG
 
 
-def test_seam_accepts_no_key_until_0187_wires_it(env):
+def test_assets_accept_a_same_team_api_key_and_fail_closed(env):
+    """The seam is wired to the API-key check (issue 0197): same team only, never a 401 for sessions."""
+    client, maker, _, wea, oth = env
     pending = _pending(env)
-    assert _put(env[0], pending).status_code == 200
-    anonymous = TestClient(env[0].app)
-    response = anonymous.get(_path(pending.asset_url), headers={"Authorization": "Bearer it_anything"})
-    assert response.status_code == 401
+    assert _put(client, pending).status_code == 200
+    with maker() as session:
+        own = ApiKeyService(session, SECRET).create(wea, "own").plaintext
+        other = ApiKeyService(session, SECRET).create(oth, "other").plaintext
+        revoked = ApiKeyService(session, SECRET).create(wea, "revoked")
+        ApiKeyService(session, SECRET).revoke(wea, revoked.key.uuid)
+    anonymous = TestClient(client.app)
+    path = _path(pending.asset_url)
+    for header in (own, f"Bearer {own}"):
+        got = anonymous.get(path, headers={"Authorization": header})
+        assert got.status_code == 200 and got.content == PNG
+    assert anonymous.get(path, headers={"Authorization": other}).status_code == 404  # another team: not found
+    for header in ("Bearer it_anything", revoked.plaintext, "it_" + "x" * 5000):
+        assert anonymous.get(path, headers={"Authorization": header}).status_code == 401
+    # A logged-in session is served with or without a (wrong) key: the key check never raises.
+    assert client.get(path).status_code == 200
+    assert client.get(path, headers={"Authorization": "it_wrong"}).status_code == 200
+
+
+def test_asset_key_check_fails_closed_on_errors(env, monkeypatch):
+    client = env[0]
+    pending = _pending(env)
+    assert _put(client, pending).status_code == 200
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("database is down")
+
+    monkeypatch.setattr(ApiKeyService, "authenticate", broken)
+    anonymous = TestClient(client.app)
+    assert anonymous.get(_path(pending.asset_url), headers={"Authorization": "it_x"}).status_code == 401
 
 
 def test_request_log_never_records_the_signature(env):

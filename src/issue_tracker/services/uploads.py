@@ -34,7 +34,7 @@ from issue_tracker.config import get_settings, secret_is_default
 from issue_tracker.domain.models import Attachment, Issue, Team, Upload, new_uuid
 from issue_tracker.repositories.store import record_event
 from issue_tracker.services.tracker import DomainError
-from issue_tracker.services.validation import canonical_uuid, cap_actor
+from issue_tracker.services.validation import MAX_INT32, canonical_uuid, cap_actor
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 # SVG is excluded on purpose: it can carry script (ADR 0204 §4).
@@ -308,7 +308,7 @@ class AttachmentService:
         stored by upload uuid. Any other http(s) URL is stored as given. ``team_id`` is the
         caller's team scope (an API key's team); issues of other teams are not found.
         """
-        issue = self.session.get(Issue, issue_id)
+        issue = self.session.get(Issue, issue_id) if 0 < issue_id <= MAX_INT32 else None
         if issue is None or (team_id is not None and issue.team_id != team_id):
             raise DomainError("Issue was not found")
         if issue.team_id is None:
@@ -321,7 +321,7 @@ class AttachmentService:
             raise DomainError("Attachment URL is not valid") from exc
         if parts.scheme.lower() not in {"http", "https"} or not parts.netloc:
             raise DomainError("Attachment URL must be an absolute http or https URL")
-        upload = self._own_upload(parts, issue)
+        upload = self._own_upload(parts, issue, scoped=team_id is not None)
         attachment = Attachment(
             issue_id=issue.id,
             title=title,
@@ -340,14 +340,28 @@ class AttachmentService:
             raise
         return attachment
 
-    def list(self, issue_id: int) -> list[Attachment]:
-        return list(
-            self.session.scalars(
-                select(Attachment).where(Attachment.issue_id == issue_id).order_by(Attachment.created_at, Attachment.id)
-            )
-        )
+    def list(self, issue_id: int, *, team_id: int | None = None) -> list[Attachment]:
+        stmt = select(Attachment).where(Attachment.issue_id == issue_id)
+        if team_id is not None:
+            stmt = stmt.join(Issue, Attachment.issue_id == Issue.id).where(Issue.team_id == team_id)
+        return list(self.session.scalars(stmt.order_by(Attachment.created_at, Attachment.id)))
 
-    def _own_upload(self, parts, issue: Issue) -> Upload | None:
+    def for_issues(self, issue_ids: list[int], *, team_id: int) -> dict[int, list[Attachment]]:
+        """Each issue's attachments (batch load for GraphQL), within the team only."""
+        result: dict[int, list[Attachment]] = {issue_id: [] for issue_id in issue_ids}
+        if not issue_ids:
+            return result
+        rows = self.session.scalars(
+            select(Attachment)
+            .join(Issue, Attachment.issue_id == Issue.id)
+            .where(Attachment.issue_id.in_(issue_ids), Issue.team_id == team_id)
+            .order_by(Attachment.created_at, Attachment.id)
+        )
+        for row in rows:
+            result[row.issue_id].append(row)
+        return result
+
+    def _own_upload(self, parts, issue: Issue, scoped: bool = False) -> Upload | None:
         base = urlsplit(_base(self.base_url))
         same_origin = (parts.scheme.lower(), parts.netloc.lower()) == (base.scheme.lower(), base.netloc.lower())
         match = _ASSET_PATH.fullmatch(parts.path)
@@ -362,7 +376,8 @@ class AttachmentService:
                 raise DomainError("Upload was not found")
             return None  # an external URL that only looks like ours
         if upload.team_id != issue.team_id:
-            raise DomainError("Upload belongs to another team")
+            # An API caller must not learn that another team's upload exists (ADR 0204 §4).
+            raise DomainError("Upload was not found" if scoped else "Upload belongs to another team")
         if upload.status != "stored":
             raise DomainError("Upload has not been stored yet")
         if unquote(match.group(2)) != upload.filename:

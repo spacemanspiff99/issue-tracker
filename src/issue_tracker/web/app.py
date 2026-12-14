@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 from time import perf_counter
@@ -15,10 +16,12 @@ from starlette.status import HTTP_303_SEE_OTHER
 
 from issue_tracker.config import get_settings, secret_is_default
 from issue_tracker.db import check_database, get_session
+from issue_tracker.graphql import BatchLoader, GraphQLContext, execute_request
 from issue_tracker.logging import configure_logging
 from issue_tracker.repositories.store import Repository
 from issue_tracker.services.backup_targets import VibecodingBackupService
 from issue_tracker.services.guidance_sync import GuidanceSyncService
+from issue_tracker.services.linear_issues import LinearIssueService
 from issue_tracker.services.recovery_bundle import RecoveryBundleService
 from issue_tracker.services.rule_relevance import RuleRelevanceService
 from issue_tracker.services.tracker import (
@@ -40,7 +43,7 @@ from issue_tracker.services.uploads import (
     UploadService,
     write_limited,
 )
-from issue_tracker.web.api_auth import install_api_auth
+from issue_tracker.web.api_auth import ApiContext, install_api_auth, optional_api_context, require_api_key
 from issue_tracker.web.security import (
     clear_failed_login,
     hash_password,
@@ -54,6 +57,7 @@ templates = Jinja2Templates(directory=str(Path(__file__).with_name("templates"))
 templates.env.globals["display_id"] = display_id
 
 VOICE_UPLOAD_ROOT = Path("exports/voice-feedback")
+GRAPHQL_MAX_BODY = 2 * 1024 * 1024  # issue descriptions are a few KB; refuse anything far larger
 LOGGER = logging.getLogger("issue_tracker.web")
 
 
@@ -684,6 +688,47 @@ def create_app() -> FastAPI:
             return project_detail_response(request, session, project_id, error=str(exc), status_code=400)
         return RedirectResponse(f"/projects/{project_id}", status_code=HTTP_303_SEE_OTHER)
 
+    @app.get("/i/{identifier}")
+    def issue_by_identifier(request: Request, identifier: str, session: Session = Depends(get_session)):
+        """Permalink target of Issue.url and comment URLs (ADR 0204 §4): /i/WEA-9001 -> the issue page."""
+        require_user(request, session)
+        try:
+            issue = LinearIssueService(session).get_by_identifier(identifier)
+        except DomainError:
+            raise HTTPException(status_code=404, detail="Issue not found") from None
+        return RedirectResponse(f"/issues/{issue.id}", status_code=302)
+
+    @app.post("/graphql")
+    async def graphql_endpoint(
+        request: Request,
+        context: ApiContext = Depends(require_api_key),
+        session: Session = Depends(get_session),
+    ):
+        """Linear-compatible GraphQL (ADR 0204 §4). API key only: session cookies are never read.
+
+        The request log records only the route template; the query, variables and headers are
+        never logged."""
+        body = await request.body()
+        if len(body) > GRAPHQL_MAX_BODY:
+            return _graphql_error("Request body is too large", "BAD_REQUEST", 413)
+        try:
+            payload = json.loads(body)
+        except (ValueError, RecursionError):
+            return _graphql_error("Request body must be JSON", "BAD_REQUEST", 400)
+        graphql_context = GraphQLContext(
+            session=session,
+            team_id=context.team_id,
+            key_uuid=context.key_uuid,
+            key_name=context.key_name,
+            actor=context.actor,
+            base_url=settings.app_base_url.rstrip("/"),
+            app_secret_key=settings.app_secret_key,
+            upload_dir=settings.upload_dir,
+            loader=BatchLoader(session, context.team_id, settings.app_base_url.rstrip("/")),
+        )
+        result = await run_in_threadpool(execute_request, payload, graphql_context)
+        return JSONResponse(result, status_code=200, headers={"Cache-Control": "no-store"})
+
     @app.get("/issues/{issue_id}", response_class=HTMLResponse)
     def issue_detail(request: Request, issue_id: int, session: Session = Depends(get_session)):
         require_user(request, session)
@@ -1118,14 +1163,18 @@ def _session_user_ok(request: Request, session: Session) -> bool:
 
 
 def asset_api_key_team_id(request: Request, session: Session) -> int | None:
-    """SEAM for issue 0187 (HTTP API-key auth, branch feat/0187-http-auth).
+    """The team id of a valid API key presented on this request, or None (ADR 0204 §4).
 
-    Return the team id of a valid API key presented on this request, or None. Until the shared
-    Authorization dependency lands, no key is accepted here, so assets are served to web
-    sessions only. When wiring it, use the same dependency as /graphql (raw key or
-    "Bearer <key>", revoked keys refused) and never log the header.
+    Same key check as /graphql (raw key or "Bearer <key>", revoked keys refused), but it never
+    raises: a web-session request without a key is not turned into a 401, and any failure is None.
+    The header is never logged.
     """
-    return None
+    context = optional_api_context(request, session)
+    return context.team_id if context is not None else None
+
+
+def _graphql_error(message: str, code: str, status_code: int) -> JSONResponse:
+    return JSONResponse({"errors": [{"message": message, "extensions": {"code": code}}]}, status_code=status_code)
 
 
 def _route_template(request: Request) -> str:
