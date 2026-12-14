@@ -76,6 +76,11 @@ class ApiKeyService:
         This never commits (or flushes) the caller's session: last_used_at is written through a
         separate short-lived session on the same engine, so work the caller has pending is neither
         committed nor rolled back here.
+
+        Caveat: the isolation relies on the engine handing the side session its own connection, as
+        PostgreSQL (and any pooled engine) does. Under in-memory SQLite with StaticPool, both sessions
+        share one DBAPI connection, so the side commit also commits anything the caller has already
+        flushed (unflushed pending objects are still safe). Production runs on PostgreSQL.
         """
         plaintext = parse_authorization(authorization)
         if plaintext is None:

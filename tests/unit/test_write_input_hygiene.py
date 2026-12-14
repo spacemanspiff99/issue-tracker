@@ -104,3 +104,31 @@ def test_long_actors_are_capped_on_every_event_write(session, world):
     actors = [e.actor for e in session.query(IssueEvent).all() if e.actor]
     assert actors and all(len(x) <= MAX_ACTOR for x in actors)
     assert LONG_ACTOR[:MAX_ACTOR] in actors
+
+
+@pytest.mark.parametrize(
+    "name,description", [("a\x00b", None), ("\x00", None), ("ok1", "d\x00"), ("ok2", "\x00")]
+)
+def test_label_create_refuses_nul_in_name_or_description(session, world, name, description):
+    team = world[0]
+    with pytest.raises(DomainError, match="NUL"):
+        LabelService(session).create(team.id, name, description=description)
+    session.rollback()
+    assert LabelService(session).list(team.id) == []
+
+
+@pytest.mark.parametrize("needle", ["x\x00", "\x00", "bug\x00"])
+def test_label_get_with_nul_needle_is_not_found(session, world, needle):
+    team = world[0]
+    LabelService(session).create(team.id, "bug")
+    with pytest.raises(DomainError, match="not found"):
+        LabelService(session).get(team.id, needle)
+    assert LabelService(session).get(team.id, "BUG").name == "bug"
+
+
+@pytest.mark.parametrize("value", ["WEA-99999999999", "WEA-2147483648", "WEA-1\x00", "\x00", "", None])
+def test_issue_identifier_garbage_is_a_domain_error(session, world, value):
+    """Issue.number is INTEGER: an over-large number would raise a driver DataError on PostgreSQL."""
+    with pytest.raises(DomainError):
+        LinearIssueService(session).get_by_identifier(value)
+    assert LinearIssueService(session).get_by_identifier("WEA-9001").title == "A"

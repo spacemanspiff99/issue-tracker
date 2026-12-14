@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from issue_tracker.domain.models import Issue, IssueLabelLink, Label, Team
 from issue_tracker.repositories.store import record_event
 from issue_tracker.services.tracker import DomainError
-from issue_tracker.services.validation import cap_actor
+from issue_tracker.services.validation import cap_actor, reject_nul
 
 _COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
@@ -29,6 +29,8 @@ class LabelService:
         name = (name or "").strip()
         if not name:
             raise DomainError("Label name is required")
+        reject_nul(name, "Label name")  # PostgreSQL would raise a driver DataError
+        reject_nul(description, "Label description")
         if len(name) > 80:
             raise DomainError("Label name must be 80 characters or fewer")
         if not _COLOR_RE.match(color or ""):
@@ -51,6 +53,8 @@ class LabelService:
 
     def get(self, team_id: int, name_or_uuid: str) -> Label:
         needle = (name_or_uuid or "").strip()
+        if "\x00" in needle:  # no stored name or uuid contains NUL; PostgreSQL would raise a DataError
+            raise DomainError("Label was not found in this team")
         label = self.session.scalar(select(Label).where(Label.team_id == team_id, Label.uuid == needle))
         label = label or self._find(team_id, needle)
         if label is None:
@@ -92,6 +96,8 @@ class LabelService:
         return sorted((link.label for link in issue.label_links), key=lambda label: label.name.lower())
 
     def _find(self, team_id: int, name: str) -> Label | None:
+        if "\x00" in name:
+            return None
         return self.session.scalar(
             select(Label).where(Label.team_id == team_id, func.lower(Label.name) == name.strip().lower())
         )

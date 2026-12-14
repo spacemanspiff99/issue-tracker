@@ -21,6 +21,7 @@ from issue_tracker.services.tracker import DomainError, slugify
 from issue_tracker.services.validation import cap_actor, reject_nul
 
 _UNSET = object()
+MAX_INT32 = 2**31 - 1
 
 
 class LinearIssueService:
@@ -139,10 +140,12 @@ class LinearIssueService:
         return issue
 
     def get_by_identifier(self, value: str) -> Issue:
-        parsed = parse_identifier(value)
+        parsed = parse_identifier(value or "")
         if parsed is None:
             raise DomainError(f"'{value}' is not an issue identifier like WEA-9001")
         key, number = parsed
+        if number > MAX_INT32:  # Issue.number is INTEGER; PostgreSQL would raise a driver DataError
+            raise DomainError(f"Issue {key}-{number} was not found")
         team = self.teams.get_team_by_key(key)
         issue = self.session.scalar(select(Issue).where(Issue.team_id == team.id, Issue.number == number))
         if issue is None:
