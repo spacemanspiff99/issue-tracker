@@ -68,3 +68,4 @@ class GraphQLContext:
     app_secret_key: str | None
     upload_dir: str
     loader: BatchLoader
+    response_bytes: int = 0  # running size of resolved values (schema.ResponseTooLarge)

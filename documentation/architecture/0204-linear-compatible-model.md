@@ -162,16 +162,24 @@ These two columns are purely additive and don't change legacy behaviour.
 - Query and validation errors return HTTP 200 with `errors[]`, like Linear.
 - Fields, filters or arguments missing from the SDL fail validation.
 
-**Query limits (added in `0197` review)**
-- The type graph has cycles (`Issue.team → Team.projects → Project.issues → Issue.team`). A validation rule (`graphql/limits.py`) therefore measures every operation before anything executes, and refuses it with `extensions.code = "QUERY_TOO_COMPLEX"` (HTTP 200) in either of these cases:
-  - Depth over 10 nested fields, with fragments expanded.
-  - A worst-case cost over 25,000. The cost is computed as follows:
-    - Every object-returning field costs 1 per parent object.
-    - A connection's `nodes` costs its `first` per connection: clamped to 0..250, 50 when omitted, 250 when not an integer.
-    - A field that runs its own query per parent object costs 50 more each time. That covers root fields, mutations, `Team.states`, `labels`, `projects`, `Project.issues`, `projectMilestones` and `Initiative.projects`.
-    - Batch-loaded issue connections do not add that extra 50.
-    - Aliases and each fragment spread count separately.
-- Why 25,000 and depth 10: the most expensive real query in the traces is relay67 `set_linear_states.py` (lines 4-6). It costs 20,451, because nested `labels` and `inverseRelations` are left at the default 50. `linear.py list --all` costs 13,551. The deepest real query (relay67 `next_session.py`) has depth 9. The 50-per-query weight caps a request at 500 per-parent queries, so cyclic nesting is refused before it can be slow.
+**Query limits (added in the `0197` reviews)**
+- The type graph has cycles (`Issue.team → Team.projects → Project.issues → Issue.team`), and text fields have no length cap. So a validation rule (`graphql/limits.py`) measures every operation before anything executes, and refuses it with `extensions.code = "QUERY_TOO_COMPLEX"` (HTTP 200) when any of these is true:
+  - **Depth over 10** nested fields, with fragments expanded.
+  - **More than 64 response keys** (fields or aliases) in one selection set, counted after the fragments and inline fragments spread into it are merged. This stops alias floods.
+  - **Worst-case cost over 60,000**:
+    - Every field costs 1 per parent object, whether it is a leaf value (scalar, enum, `__typename`) or an object.
+    - A connection's `nodes` holds its `first` objects per connection: clamped to 0..250, 50 when omitted, 250 when not an integer.
+    - A field that runs its own query per parent object costs 100 more each time. That covers root fields, mutations, `Team.states`, `labels`, `projects`, `Project.issues`, `projectMilestones` and `Initiative.projects`. Batch-loaded issue connections do not.
+    - Aliases count separately, and a fragment counts each time it is spread.
+  - **More than 10,000 field nodes** examined while measuring.
+- Measuring is linear in the size of the query: each fragment is measured once per (type, page size) and reused, and costs saturate just past the ceiling. A fragment doubling chain is refused in milliseconds.
+- **Why these numbers.** They were measured over all 270 operations the `0202` replay sends:
+  - The most expensive real query is relay67 `set_linear_states.py` (lines 4-6), at **46,001**: `issues(first:100)` with `labels` and `inverseRelations{issue{state}}` left at the default 50.
+  - Next is `linear.py list --all`, at 28,101.
+  - 60,000 keeps the heaviest query with about 30% headroom.
+  - The 100-per-query weight caps a request at 600 per-parent queries.
+  - The deepest real query (relay67 `next_session.py`) has depth 9. No real selection set has more than 9 keys.
+- **Response size.** Cost bounds the number of values, not their size, because descriptions and comment bodies are unbounded. Execution therefore counts the bytes of resolved values. It stops a response that passes 8 MiB, which then returns `data: null` and one error with code `RESPONSE_TOO_LARGE`. A mutation that already committed stays committed; mutation payloads are small.
 - The request body is read with a streaming 2 MiB cap: a larger declared `Content-Length`, or a chunked body that passes 2 MiB, gets a 413 without the whole body being buffered. `labelIds` may name at most 100 labels per mutation.
 
 **Ignored inputs**

@@ -5,6 +5,9 @@ Errors:
   200, like Linear, with ``extensions.code`` GRAPHQL_PARSE_FAILED, GRAPHQL_VALIDATION_FAILED or
   BAD_USER_INPUT. A query past the depth or size limits (limits.py) is a validation error with
   code QUERY_TOO_COMPLEX and is never executed.
+* A response whose resolved values pass MAX_RESPONSE_BYTES is abandoned mid-execution and replaced
+  by one error with code RESPONSE_TOO_LARGE and data null. A mutation that already committed
+  stays committed; mutation payloads are small, so in practice this only stops reads.
 * A DomainError raised by a service becomes an error with code NOT_FOUND (unknown ids, other
   teams' ids) or INVALID_INPUT.
 * Any other exception becomes INTERNAL_SERVER_ERROR. Its message is not returned and only its class
@@ -41,6 +44,24 @@ from issue_tracker.services.tracker import DomainError
 SDL_PATH = Path(__file__).with_name("schema.graphql")
 LOGGER = logging.getLogger("issue_tracker.graphql")
 MAX_QUERY_CHARS = 100_000
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+FIELD_OVERHEAD = 16  # bytes charged per resolved field for its key and JSON punctuation
+
+
+class ResponseTooLarge(BaseException):  # noqa: N818
+    """Aborts execution once the resolved values pass MAX_RESPONSE_BYTES.
+
+    A BaseException, because graphql-core turns every Exception raised by a resolver into a
+    per-field error and carries on; this must stop the whole request instead.
+    """
+
+
+def _charge(info, value: Any) -> None:
+    context = info.context
+    size = FIELD_OVERHEAD + (len(value.encode("utf-8", "replace")) if isinstance(value, str) else 0)
+    context.response_bytes += size
+    if context.response_bytes > MAX_RESPONSE_BYTES:
+        raise ResponseTooLarge
 
 
 @lru_cache(maxsize=1)
@@ -72,7 +93,7 @@ class ErrorMiddleware:
         if args and _contains_nul(args):
             raise GraphQLError("Arguments must not contain NUL bytes", extensions={"code": "INVALID_INPUT"})
         try:
-            return next_(root, info, **args)
+            value = next_(root, info, **args)
         except GraphQLError:
             _rollback(info)
             raise
@@ -85,6 +106,8 @@ class ErrorMiddleware:
             _rollback(info)
             LOGGER.error("graphql resolver failed: %s", type(exc).__name__)
             raise GraphQLError("Internal error", extensions={"code": "INTERNAL_SERVER_ERROR"}) from None
+        _charge(info, value)
+        return value
 
 
 def _rollback(info) -> None:
@@ -147,6 +170,13 @@ def execute_request(payload: Any, context: GraphQLContext) -> dict:
         )
     except RecursionError:
         return {"errors": [_error("Query is nested too deeply", "GRAPHQL_VALIDATION_FAILED")]}
+    except ResponseTooLarge:
+        try:
+            context.session.rollback()
+        except Exception:  # noqa: BLE001
+            LOGGER.error("graphql rollback failed")
+        message = f"Response would exceed {MAX_RESPONSE_BYTES // (1024 * 1024)} MiB; select fewer fields or page"
+        return {"data": None, "errors": [_error(message, "RESPONSE_TOO_LARGE")]}
     assert isinstance(result, ExecutionResult)  # every resolver is synchronous
     body: dict[str, Any] = {"data": result.data}
     if result.errors:
