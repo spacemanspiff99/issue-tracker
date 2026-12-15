@@ -39,3 +39,46 @@ def canonical_uuid(value: str | None) -> str | None:
         return str(UUID((value or "").strip()))
     except (ValueError, TypeError, AttributeError):
         return None
+
+
+MAX_INT32 = 2**31 - 1  # INTEGER columns; PostgreSQL raises NumericValueOutOfRange above this
+MAX_ISSUE_TITLE = 240  # Issue.title is VARCHAR(240)
+MAX_ISSUE_LABELS = 100  # labels per issue in one write; bounds the lookups a single mutation makes
+
+
+def issue_title(value: object) -> str:
+    """A stripped, non-empty issue title that fits the column, or DomainError."""
+    reject_nul(value, "Issue title")
+    title = str(value or "").strip() if value is None or isinstance(value, str) else ""
+    if not title:
+        raise DomainError("Issue title is required")
+    if len(title) > MAX_ISSUE_TITLE:
+        raise DomainError(f"Issue title must be {MAX_ISSUE_TITLE} characters or fewer")
+    return title
+
+
+def finite_float(value: object, field: str) -> float:
+    """Parse a finite float (bool, NaN, infinity and non-numeric text are refused as DomainError)."""
+    if isinstance(value, bool):
+        raise DomainError(f"{field} must be a number")
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise DomainError(f"{field} must be a number") from exc
+    if number != number or number in (float("inf"), float("-inf")):
+        raise DomainError(f"{field} must be a finite number")
+    return number
+
+
+def calendar_date(value: object, field: str):
+    """A datetime.date from a date or a 'YYYY-MM-DD' string; None stays None; garbage is a DomainError."""
+    from datetime import date, datetime
+
+    if value is None or (isinstance(value, date) and not isinstance(value, datetime)):
+        return value
+    if isinstance(value, str) and len(value.strip()) == 10:
+        try:
+            return date.fromisoformat(value.strip())
+        except ValueError:
+            pass
+    raise DomainError(f"{field} must be a date like 2026-12-31")

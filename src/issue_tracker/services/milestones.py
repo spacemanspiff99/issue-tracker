@@ -20,7 +20,14 @@ from issue_tracker.domain.models import (
 )
 from issue_tracker.repositories.store import record_event
 from issue_tracker.services.tracker import DomainError
-from issue_tracker.services.validation import canonical_uuid, cap_actor, reject_nul
+from issue_tracker.services.validation import (
+    MAX_INT32,
+    calendar_date,
+    canonical_uuid,
+    cap_actor,
+    finite_float,
+    reject_nul,
+)
 
 __all__ = ["MilestoneService", "linear_project", "reject_nul"]
 
@@ -28,7 +35,7 @@ _UNSET = object()
 
 
 def linear_project(session: Session, project_id: int, team_id: int | None = None) -> Project:
-    project = session.get(Project, project_id)
+    project = session.get(Project, project_id) if 0 < project_id <= MAX_INT32 else None
     if project is None or (team_id is not None and project.team_id != team_id):
         raise DomainError("Project was not found")
     if project.team_id is None:
@@ -53,6 +60,9 @@ class MilestoneService:
         project = linear_project(self.session, project_id, team_id)
         name = self._name(name)
         reject_nul(description, "Milestone description")
+        target_date = calendar_date(target_date, "Milestone target date")  # MCP may pass a string
+        if sort_order is not None:
+            sort_order = finite_float(sort_order, "Milestone sort order")
         if self._find(project.id, name) is not None:
             raise DomainError(f"Milestone '{name}' already exists in this project")
         if sort_order is None:
@@ -88,7 +98,7 @@ class MilestoneService:
             reject_nul(description, "Milestone description")
             milestone.description = description or None
         if target_date is not _UNSET:
-            milestone.target_date = target_date
+            milestone.target_date = calendar_date(target_date, "Milestone target date")
         self._commit("Milestone name already exists in this project")
         return milestone
 
@@ -127,7 +137,7 @@ class MilestoneService:
         self, issue_id: int, milestone_uuid: str | None, actor: str | None = None, *, team_id: int | None = None
     ) -> Issue:
         actor = cap_actor(actor)
-        issue = self.session.get(Issue, issue_id)
+        issue = self.session.get(Issue, issue_id) if 0 < issue_id <= MAX_INT32 else None
         if issue is None or (team_id is not None and issue.team_id != team_id):
             raise DomainError("Issue was not found")
         if issue.team_id is None:

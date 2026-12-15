@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from issue_tracker.domain.models import INITIATIVE_STATUSES, Initiative, InitiativeProject, Team
 from issue_tracker.services.milestones import linear_project
 from issue_tracker.services.tracker import DomainError
-from issue_tracker.services.validation import canonical_uuid, reject_nul
+from issue_tracker.services.validation import calendar_date, canonical_uuid, reject_nul
 
 _UNSET = object()
 
@@ -34,6 +34,7 @@ class InitiativeService:
     ) -> Initiative:
         if self.session.get(Team, team_id) is None:
             raise DomainError("Team was not found")
+        target_date = calendar_date(target_date, "Initiative target date")  # MCP may pass a string
         initiative = Initiative(team_id=team_id, name=self._name(name), target_date=target_date)
         self._apply(initiative, description, content, status)
         self.session.add(initiative)
@@ -55,7 +56,7 @@ class InitiativeService:
         if name is not _UNSET:
             initiative.name = self._name(str(name or ""))
         if target_date is not _UNSET:
-            initiative.target_date = target_date
+            initiative.target_date = calendar_date(target_date, "Initiative target date")
         self._apply(
             initiative,
             initiative.description if description is _UNSET else description,

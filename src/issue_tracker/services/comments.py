@@ -21,7 +21,7 @@ from issue_tracker.domain.models import COMMENT_AUTHOR_KINDS, Comment, Issue, ut
 from issue_tracker.repositories.store import record_event
 from issue_tracker.services.teams import identifier
 from issue_tracker.services.tracker import DomainError
-from issue_tracker.services.validation import canonical_uuid, cap_actor, reject_nul
+from issue_tracker.services.validation import MAX_INT32, canonical_uuid, cap_actor, reject_nul
 
 MAX_PAGE = 50
 
@@ -29,7 +29,7 @@ MAX_PAGE = 50
 def comment_url(comment: Comment, base_url: str | None = None) -> str:
     """ADR 0204: {APP_BASE_URL}/i/{identifier}#comment-{uuid}, built at render time.
 
-    The /i/{identifier} route itself is added by issue 0197.
+    The /i/{identifier} route redirects to the issue page (issue 0197).
     """
     base = (base_url if base_url is not None else get_settings().app_base_url).rstrip("/")
     return f"{base}/i/{identifier(comment.issue)}#comment-{comment.uuid}"
@@ -149,8 +149,23 @@ class CommentService:
         page = rows[:limit]
         return CommentPage(page, page[-1].uuid if len(rows) > limit else None)
 
+    def for_issues(self, issue_ids: list[int], *, team_id: int) -> dict[int, list[Comment]]:
+        """Every comment of each issue (batch load for GraphQL), within the team, oldest first."""
+        result: dict[int, list[Comment]] = {issue_id: [] for issue_id in issue_ids}
+        if not issue_ids:
+            return result
+        rows = self.session.scalars(
+            select(Comment)
+            .join(Issue, Comment.issue_id == Issue.id)
+            .where(Comment.issue_id.in_(issue_ids), Issue.team_id == team_id)
+            .order_by(Comment.created_at, Comment.id)
+        )
+        for row in rows:
+            result[row.issue_id].append(row)
+        return result
+
     def _linear_issue(self, issue_id: int, team_id: int | None = None) -> Issue:
-        issue = self.session.get(Issue, issue_id)
+        issue = self.session.get(Issue, issue_id) if 0 < issue_id <= MAX_INT32 else None
         if issue is None or (team_id is not None and issue.team_id != team_id):
             raise DomainError("Issue was not found")
         if issue.team_id is None:

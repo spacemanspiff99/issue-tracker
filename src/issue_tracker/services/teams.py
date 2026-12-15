@@ -6,6 +6,8 @@ issues that belong to a team, so each kind of issue has exactly one writer.
 
 from __future__ import annotations
 
+from uuid import NAMESPACE_URL, uuid5
+
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -22,6 +24,7 @@ from issue_tracker.domain.models import (
 )
 from issue_tracker.repositories.store import Repository
 from issue_tracker.services.tracker import DomainError
+from issue_tracker.services.validation import canonical_uuid
 
 # The interview state set for the WEA team (sprint 0180, 2026-11-17). Pending is the default.
 WEA_STATES: list[tuple[str, str, str]] = [
@@ -37,6 +40,15 @@ WEA_STATES: list[tuple[str, str, str]] = [
 ]
 
 _UNSET = object()
+
+# Projects have no uuid column. Their public id is a name-based UUID derived from the row id, so
+# it is stable, the same in every environment for the same row, and needs no migration (issue 0197).
+# It is predictable, not secret: every lookup compares it within one team (ADR 0204 §4).
+_PROJECT_ID_NAMESPACE = uuid5(NAMESPACE_URL, "issue-tracker:project")
+
+
+def project_public_id(project: Project) -> str:
+    return str(uuid5(_PROJECT_ID_NAMESPACE, str(project.id)))
 
 
 def identifier(issue: Issue) -> str | None:
@@ -79,20 +91,39 @@ class TeamService:
         self._commit("Team violates a database invariant")
         return team
 
-    def get_team(self, team_id: int) -> Team:
+    def get_team(self, team_id: int, *, scope: int | None = None) -> Team:
+        """A team by row id. With scope (the caller's team), any other team is not found."""
         team = self.session.get(Team, team_id)
-        if team is None:
+        if team is None or (scope is not None and team.id != scope):
             raise DomainError("Team was not found")
         return team
 
-    def get_team_by_key(self, key: str) -> Team:
-        team = self.session.scalar(select(Team).where(Team.key == key.strip().upper()))
-        if team is None:
-            raise DomainError(f"Team {key} was not found")
+    def get_team_by_key(self, key: str, *, team_id: int | None = None) -> Team:
+        """A team by key. With team_id (the caller's team), any other team is not found."""
+        needle = (key or "").strip().upper() if isinstance(key, str) else ""
+        # NUL or an over-long key matches no stored key; PostgreSQL would raise a driver DataError.
+        team = None
+        if needle and "\x00" not in needle and len(needle) <= 20:
+            team = self.session.scalar(select(Team).where(Team.key == needle))
+        if team is None or (team_id is not None and team.id != team_id):
+            raise DomainError(f"Team {str(key)[:40]!r} was not found")
         return team
 
-    def list_teams(self) -> list[Team]:
-        return list(self.session.scalars(select(Team).order_by(Team.key)))
+    def get_team_ref(self, ref: str, *, team_id: int | None = None) -> Team:
+        """A team by uuid or key (GraphQL team(id)). With team_id, other teams are not found."""
+        key = canonical_uuid(ref) if isinstance(ref, str) else None
+        if key is not None:
+            team = self.session.scalar(select(Team).where(Team.uuid == key))
+            if team is None or (team_id is not None and team.id != team_id):
+                raise DomainError("Team was not found")
+            return team
+        return self.get_team_by_key(ref, team_id=team_id)
+
+    def list_teams(self, *, team_id: int | None = None) -> list[Team]:
+        stmt = select(Team).order_by(Team.key)
+        if team_id is not None:
+            stmt = stmt.where(Team.id == team_id)
+        return list(self.session.scalars(stmt))
 
     def list_states(self, team_id: int) -> list[WorkflowState]:
         states = list(self.session.scalars(select(WorkflowState).where(WorkflowState.team_id == team_id)))
@@ -104,6 +135,40 @@ class TeamService:
             if state.uuid == needle or state.name.lower() == needle.lower():
                 return state
         raise DomainError(f"Workflow state '{name_or_uuid}' was not found in this team")
+
+    def get_state_by_uuid(self, state_uuid: str, *, team_id: int) -> WorkflowState:
+        """A workflow state of this team by uuid; other teams' states are not found."""
+        key = canonical_uuid(state_uuid) if isinstance(state_uuid, str) else None
+        state = None
+        if key is not None:
+            state = self.session.scalar(
+                select(WorkflowState).where(WorkflowState.uuid == key, WorkflowState.team_id == team_id)
+            )
+        if state is None:
+            raise DomainError("Workflow state was not found in this team")
+        return state
+
+    def list_projects(self, team_id: int) -> list[Project]:
+        """The team's (Linear-mode) projects, by name."""
+        return list(self.session.scalars(select(Project).where(Project.team_id == team_id).order_by(Project.name)))
+
+    def get_project_ref(self, ref: str, *, team_id: int) -> Project:
+        """A project of this team by public id (see project_public_id) or exact name.
+
+        An exact (case-sensitive) name wins; otherwise a unique case-insensitive name match is
+        accepted. Projects of other teams and legacy projects are never found.
+        """
+        needle = ref.strip() if isinstance(ref, str) else ""
+        if needle and "\x00" not in needle:
+            projects = self.list_projects(team_id)
+            key = canonical_uuid(needle)
+            for project in projects:
+                if (key is not None and project_public_id(project) == key) or project.name == needle:
+                    return project
+            folded = [p for p in projects if p.name.lower() == needle.lower()]
+            if len(folded) == 1:
+                return folded[0]
+        raise DomainError("Project was not found")
 
     def add_state(self, team_id: int, name: str, state_type: str, color: str = "#95a2b3") -> WorkflowState:
         team = self.get_team(team_id)

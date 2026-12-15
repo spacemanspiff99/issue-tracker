@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from issue_tracker.domain.models import RELATION_TYPES, Issue, IssueRelation
 from issue_tracker.repositories.store import record_event
 from issue_tracker.services.tracker import DomainError
-from issue_tracker.services.validation import canonical_uuid, cap_actor
+from issue_tracker.services.validation import MAX_INT32, canonical_uuid, cap_actor
 
 
 def _ident(issue: Issue) -> str:
@@ -112,6 +112,24 @@ class RelationService:
             )
         )
 
+    def for_issues(
+        self, issue_ids: list[int], *, team_id: int, inverse: bool = False
+    ) -> dict[int, list[IssueRelation]]:
+        """Each issue's relations (or, with inverse, inverse relations): a GraphQL batch load."""
+        result: dict[int, list[IssueRelation]] = {issue_id: [] for issue_id in issue_ids}
+        if not issue_ids:
+            return result
+        column = IssueRelation.related_issue_id if inverse else IssueRelation.issue_id
+        rows = self.session.scalars(
+            select(IssueRelation)
+            .join(Issue, IssueRelation.issue_id == Issue.id)
+            .where(column.in_(issue_ids), Issue.team_id == team_id)
+            .order_by(IssueRelation.id)
+        )
+        for row in rows:
+            result[row.related_issue_id if inverse else row.issue_id].append(row)
+        return result
+
     def _find(self, source_id: int, target_id: int, type_: str) -> IssueRelation | None:
         return self.session.scalar(
             select(IssueRelation).where(
@@ -142,7 +160,7 @@ class RelationService:
         return False
 
     def _linear_issue(self, issue_id: int, team_id: int | None = None) -> Issue:
-        issue = self.session.get(Issue, issue_id)
+        issue = self.session.get(Issue, issue_id) if 0 < issue_id <= MAX_INT32 else None
         if issue is None or (team_id is not None and issue.team_id != team_id):
             raise DomainError("Issue was not found")
         if issue.team_id is None:
