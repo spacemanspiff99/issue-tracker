@@ -35,6 +35,7 @@ from issue_tracker.services.teams import TeamService
 from issue_tracker.services.tracker import DomainError, slugify
 from issue_tracker.services.validation import (
     MAX_INT32,
+    MAX_ISSUE_LABELS,
     canonical_uuid,
     cap_actor,
     finite_float,
@@ -219,7 +220,7 @@ class LinearIssueService:
             raise DomainError(f"'{str(value)[:40]}' is not an issue identifier like WEA-9001")
         key, number = parsed
         if number > MAX_INT32:  # Issue.number is INTEGER; PostgreSQL would raise a driver DataError
-            raise DomainError(f"Issue {key}-{number} was not found")
+            raise DomainError(f"Issue '{value.strip()[:40]}' was not found")
         try:
             team = self.teams.get_team_by_key(key, team_id=team_id)
         except DomainError as exc:
@@ -308,8 +309,11 @@ class LinearIssueService:
         return project
 
     def _team_labels(self, team_id: int, label_ids: list[int]) -> list[Label]:
+        unique = list(dict.fromkeys(label_ids))
+        if len(unique) > MAX_ISSUE_LABELS:
+            raise DomainError(f"An issue can have at most {MAX_ISSUE_LABELS} labels")
         labels = []
-        for label_id in dict.fromkeys(label_ids):
+        for label_id in unique:
             label = self.session.get(Label, label_id) if 0 < label_id <= MAX_INT32 else None
             if label is None or label.team_id != team_id:
                 raise DomainError("Label was not found in this issue's team")

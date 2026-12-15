@@ -3,7 +3,8 @@
 Errors:
 * Parse and validation errors, and variables that do not coerce, come back as errors[] with HTTP
   200, like Linear, with ``extensions.code`` GRAPHQL_PARSE_FAILED, GRAPHQL_VALIDATION_FAILED or
-  BAD_USER_INPUT.
+  BAD_USER_INPUT. A query past the depth or size limits (limits.py) is a validation error with
+  code QUERY_TOO_COMPLEX and is never executed.
 * A DomainError raised by a service becomes an error with code NOT_FOUND (unknown ids, other
   teams' ids) or INVALID_INPUT.
 * Any other exception becomes INTERNAL_SERVER_ERROR. Its message is not returned and only its class
@@ -26,11 +27,13 @@ from graphql import (
     build_schema,
     execute,
     parse,
+    specified_rules,
     validate,
 )
 from graphql.error import GraphQLSyntaxError
 
 from issue_tracker.graphql.context import GraphQLContext
+from issue_tracker.graphql.limits import query_limits_rule
 from issue_tracker.graphql.resolvers import RESOLVERS
 from issue_tracker.graphql.scalars import install_scalars
 from issue_tracker.services.tracker import DomainError
@@ -129,7 +132,9 @@ def execute_request(payload: Any, context: GraphQLContext) -> dict:
     except RecursionError:
         return {"errors": [_error("Query is nested too deeply", "GRAPHQL_PARSE_FAILED")]}
     try:
-        validation_errors = validate(schema, document)
+        # The size and depth limits run with the standard rules, before anything executes.
+        rules = [query_limits_rule(variables), *specified_rules]
+        validation_errors = validate(schema, document, rules)
         if validation_errors:
             return {"errors": [_format(e, "GRAPHQL_VALIDATION_FAILED") for e in validation_errors]}
         result = execute(

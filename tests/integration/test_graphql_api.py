@@ -177,7 +177,8 @@ def test_issue_permalink_route(api_env):
     assert response.status_code == 302 and response.headers["location"] == f"/issues/{issue_id}"
     page = client.get(response.headers["location"])
     assert page.status_code == 200 and "Issue 000" in page.text  # the redirect target renders a Linear issue
-    for missing in ("WEA-1", "WEA-99999999999999", "NOPE-1", "garbage", "WEA-%00", "W" * 300 + "-1"):
+    long_number = "WEA-" + "9" * 5000  # past Python's int-conversion limit
+    for missing in ("WEA-1", "WEA-99999999999999", "NOPE-1", "garbage", "WEA-%00", "W" * 300 + "-1", long_number):
         assert client.get(f"/i/{missing}", follow_redirects=False).status_code == 404, missing
 
 
@@ -232,6 +233,8 @@ def _b64(value) -> str:
         _b64(["t", "2026-01-01T00:00:00+00:00", 9_999_999_999_999]),  # id beyond INTEGER
         _b64(["t", "2026-01-01T00:00:00+00:00", -1]),
         _b64(["t", "2026-01-01T00:00:00+00:00", True]),
+        _b64(["t", "0001-01-01T00:00:00+05:00", 1]),  # leaves datetime's range when moved to UTC
+        _b64(["t", "9999-12-31T23:59:59-05:00", 1]),
         _b64(["n", 1, 1]),  # a number where issues sort by datetime
         _b64(["s", "a\x00b", 1]),
         "\u00e9t\u00e9",
@@ -516,3 +519,28 @@ def test_no_issue_rows_are_left_half_written_by_a_failed_create(api_env):
     )
     with api_env.maker() as s:
         assert s.query(Issue).count() == 0
+
+
+def test_issue_comments_order_by_updated_at(api_env):
+    """orderBy: updatedAt sorts comments by their last edit, newest first; the default is createdAt."""
+    _seed(api_env, 1)
+    base = datetime(2026, 12, 1, tzinfo=UTC)
+    with api_env.maker() as s:
+        issue = LinearIssueService(s).get_by_identifier("WEA-9001")
+        comments = [CommentService(s).create(issue.id, f"c{n}", "user", "u") for n in range(3)]
+        # c0 is the oldest but was edited last; c1 was edited before c2 was written.
+        for comment, created, updated in zip(comments, (0, 1, 2), (9, 5, 2), strict=True):
+            comment.created_at = base + timedelta(hours=created)
+            comment.updated_at = base + timedelta(hours=updated)
+        s.commit()
+    query = (
+        'query($o:PaginationOrderBy,$a:String){ issue(id:"WEA-9001"){ comments(orderBy:$o, first:2, after:$a){ '
+        "nodes { body } pageInfo { hasNextPage endCursor } } } }"
+    )
+    by_update = api_env.gql(query, {"o": "updatedAt"})["issue"]["comments"]
+    assert [n["body"] for n in by_update["nodes"]] == ["c0", "c1"]
+    rest = api_env.gql(query, {"o": "updatedAt", "a": by_update["pageInfo"]["endCursor"]})["issue"]["comments"]
+    assert [n["body"] for n in rest["nodes"]] == ["c2"] and not rest["pageInfo"]["hasNextPage"]
+    for order in ("createdAt", None):
+        by_create = api_env.gql(query, {"o": order})["issue"]["comments"]
+        assert [n["body"] for n in by_create["nodes"]] == ["c2", "c1"]

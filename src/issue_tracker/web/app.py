@@ -708,8 +708,8 @@ def create_app() -> FastAPI:
 
         The request log records only the route template; the query, variables and headers are
         never logged."""
-        body = await request.body()
-        if len(body) > GRAPHQL_MAX_BODY:
+        body = await _read_capped(request, GRAPHQL_MAX_BODY)
+        if body is None:
             return _graphql_error("Request body is too large", "BAD_REQUEST", 413)
         try:
             payload = json.loads(body)
@@ -1171,6 +1171,25 @@ def asset_api_key_team_id(request: Request, session: Session) -> int | None:
     """
     context = optional_api_context(request, session)
     return context.team_id if context is not None else None
+
+
+async def _read_capped(request: Request, limit: int) -> bytes | None:
+    """The request body, or None once it passes ``limit`` bytes; never buffers more than that.
+
+    A declared Content-Length over the limit is refused before reading. Chunked bodies and bodies
+    whose Content-Length understates them are counted as they stream in.
+    """
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and (len(declared) > 12 or int(declared) > limit):
+        return None
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > limit:
+            return None
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def _graphql_error(message: str, code: str, status_code: int) -> JSONResponse:

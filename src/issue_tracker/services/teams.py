@@ -41,9 +41,9 @@ WEA_STATES: list[tuple[str, str, str]] = [
 
 _UNSET = object()
 
-
 # Projects have no uuid column. Their public id is a name-based UUID derived from the row id, so
-# it is stable, opaque and needs no migration (issue 0197). Lookups compare it within one team.
+# it is stable, the same in every environment for the same row, and needs no migration (issue 0197).
+# It is predictable, not secret: every lookup compares it within one team (ADR 0204 §4).
 _PROJECT_ID_NAMESPACE = uuid5(NAMESPACE_URL, "issue-tracker:project")
 
 

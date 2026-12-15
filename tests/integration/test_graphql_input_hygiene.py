@@ -139,6 +139,8 @@ def test_nul_bytes_in_any_argument_are_refused(api_env, ids, case):
         ),
         ("query($i:String!){ issue(id:$i) { id } }", {"i": f"WEA-{2**31}"}),
         ("query($i:String!){ issue(id:$i) { id } }", {"i": f"WEA-{2**63}"}),
+        ("query($i:String!){ issue(id:$i) { id } }", {"i": "WEA-" + "9" * 5000}),  # int-conversion limit
+        ("query($i:String!){ issue(id:$i) { id } }", {"i": "WEA-" + "0" * 5000 + "1"}),
     ],
 )
 def test_out_of_range_integers_are_errors_not_500(api_env, ids, query, variables):
@@ -198,3 +200,47 @@ def test_deeply_nested_query_is_an_error_not_500(api_env, ids):
         "/graphql", content=b"{" + b" " * (3 * 1024 * 1024) + b"}", headers={"Authorization": api_env.key_a}
     )
     assert huge.status_code == 413
+
+
+def test_identifier_with_thousands_of_digits_is_not_found(api_env, ids):
+    """int() of more than 4300 digits raises ValueError; it must be NOT_FOUND, not a 500."""
+    for value in ("WEA-" + "9" * 5000, "wea-" + "1" * 4301, "WEA-" + "0" * 5000 + "1"):
+        body = api_env.gql.error("query($i:String!){ issue(id:$i) { id } }", {"i": value}, code="NOT_FOUND")
+        assert body["data"] is None
+    # Leading zeros still name the issue, however many there are.
+    for value in ("WEA-0009001", "WEA-" + "0" * 5000 + "9001"):
+        data = api_env.gql("query($i:String!){ issue(id:$i) { identifier } }", {"i": value})
+        assert data["issue"]["identifier"] == "WEA-9001"
+
+
+def test_body_cap_applies_while_streaming(api_env, ids):
+    """The 2 MiB cap is enforced on a declared length and on chunked bodies, before buffering it all."""
+    sent = []
+
+    def chunks():
+        for _ in range(64):  # 64 x 64 KiB = 4 MiB, chunked (no Content-Length)
+            sent.append(1)
+            yield b" " * 65536
+
+    response = api_env.client.post(
+        "/graphql", content=chunks(), headers={"Authorization": api_env.key_a, "Content-Type": "application/json"}
+    )
+    assert response.status_code == 413
+    declared = api_env.client.post(
+        "/graphql",
+        content=b"{}",
+        headers={"Authorization": api_env.key_a, "Content-Length": str(10**15), "Content-Type": "application/json"},
+    )
+    assert declared.status_code == 413
+    # Unauthenticated bodies are refused before they are read at all.
+    assert api_env.client.post("/graphql", content=chunks()).status_code == 401
+
+
+def test_label_ids_are_capped_per_mutation(api_env, ids):
+    too_many = [f"00000000-0000-4000-8000-{n:012d}" for n in range(101)]
+    for query, variables in (
+        (CREATE, _new(ids, labelIds=too_many)),
+        (UPDATE, {"id": "WEA-9001", "i": {"labelIds": too_many}}),
+    ):
+        body = api_env.gql.error(query, variables, code="INVALID_INPUT")
+        assert "at most 100" in body["errors"][0]["message"]

@@ -70,10 +70,10 @@ def decode_cursor(cursor: str) -> tuple[SortValue, int]:
         raise invalid
     if kind == "t" and isinstance(value, str):
         try:
-            parsed = datetime.fromisoformat(value)
-        except ValueError:
+            # Converting to UTC can leave datetime's range (year 1 or 9999 with an offset).
+            return as_utc(datetime.fromisoformat(value)), row_id
+        except (ValueError, OverflowError):
             raise invalid from None
-        return as_utc(parsed), row_id
     if kind == "n" and isinstance(value, int | float) and not isinstance(value, bool):
         if value != value or value in (float("inf"), float("-inf")):
             raise invalid

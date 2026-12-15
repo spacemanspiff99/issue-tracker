@@ -28,6 +28,7 @@ from issue_tracker.services.relations import RelationService
 from issue_tracker.services.teams import TeamService, identifier, project_public_id
 from issue_tracker.services.tracker import DomainError
 from issue_tracker.services.uploads import AttachmentService, UploadService, attachment_url
+from issue_tracker.services.validation import MAX_ISSUE_LABELS
 
 Resolver = Callable[..., Any]
 
@@ -309,6 +310,8 @@ def _state_id(info, ref):
 
 def _label_ids(info, refs):
     ctx = _ctx(info)
+    if refs is not None and len(refs) > MAX_ISSUE_LABELS:  # refused before any lookup
+        raise GraphQLError(f"labelIds can name at most {MAX_ISSUE_LABELS} labels", extensions={"code": "INVALID_INPUT"})
     service = LabelService(ctx.session)
     return [_lookup("Label", lambda r=r: service.get_by_uuid(r, team_id=ctx.team_id)).id for r in refs or []]
 

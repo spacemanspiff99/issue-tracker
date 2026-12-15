@@ -141,7 +141,12 @@ These two columns are purely additive and don't change legacy behaviour.
 **Identifiers and URLs**
 - `issue(id)`, `team(id)` and `project(id)` accept a UUID or a key: `WEA-9001`, `WEA`, or an exact project name for projects.
 - An unknown id, or one from another team, is returned as an error with `extensions.code = "NOT_FOUND"` and `data: null`. The scripts handle that: relay67 checks for a null issue, and `linear.py` exits on errors. This is believed to match Linear but has not been checked. `0203` confirms it against Linear, and the `0202` expectations for relay67 trace lines 9 and 20 are written as this error.
-- `Issue.url` is `{APP_BASE_URL}/i/{identifier}`. A comment URL is that plus `#comment-{uuid}`. The `/i/{identifier}` web route redirects to the issue page and is added in `0197`.
+- `Issue.url` is `{APP_BASE_URL}/i/{identifier}`. A comment URL is that plus `#comment-{uuid}`. The `/i/{identifier}` web route redirects to the issue page and is added in `0197`. An identifier whose number is past 32 bits, including one with thousands of digits, is `NOT_FOUND` (a 404 on `/i/`). Leading zeros are ignored.
+- **Project ids (decided in `0197`).** `projects` has no `uuid` column. A project's GraphQL `id` is `uuid5(uuid5(NAMESPACE_URL, "issue-tracker:project"), str(projects.id))` (`project_public_id` in `services/teams.py`), so no migration is needed. Properties:
+  - The id is stable for the life of the row.
+  - It is the same in dev, UAT and live for the same row id. A data refresh therefore keeps project ids valid in the target.
+  - It is predictable from the row id, and so it is not a secret. That is safe because every lookup is team-scoped: a guessed id from another team is `NOT_FOUND`, the same as an unknown id.
+  - If projects ever gain a stored `uuid`, it must be backfilled with this value so that ids held by scripts keep working.
 
 **Authentication**
 - The key is sent in `Authorization`, either raw or as `Bearer <key>`.
@@ -156,6 +161,18 @@ These two columns are purely additive and don't change legacy behaviour.
 **Errors**
 - Query and validation errors return HTTP 200 with `errors[]`, like Linear.
 - Fields, filters or arguments missing from the SDL fail validation.
+
+**Query limits (added in `0197` review)**
+- The type graph has cycles (`Issue.team → Team.projects → Project.issues → Issue.team`). A validation rule (`graphql/limits.py`) therefore measures every operation before anything executes, and refuses it with `extensions.code = "QUERY_TOO_COMPLEX"` (HTTP 200) in either of these cases:
+  - Depth over 10 nested fields, with fragments expanded.
+  - A worst-case cost over 25,000. The cost is computed as follows:
+    - Every object-returning field costs 1 per parent object.
+    - A connection's `nodes` costs its `first` per connection: clamped to 0..250, 50 when omitted, 250 when not an integer.
+    - A field that runs its own query per parent object costs 50 more each time. That covers root fields, mutations, `Team.states`, `labels`, `projects`, `Project.issues`, `projectMilestones` and `Initiative.projects`.
+    - Batch-loaded issue connections do not add that extra 50.
+    - Aliases and each fragment spread count separately.
+- Why 25,000 and depth 10: the most expensive real query in the traces is relay67 `set_linear_states.py` (lines 4-6). It costs 20,451, because nested `labels` and `inverseRelations` are left at the default 50. `linear.py list --all` costs 13,551. The deepest real query (relay67 `next_session.py`) has depth 9. The 50-per-query weight caps a request at 500 per-parent queries, so cyclic nesting is refused before it can be slow.
+- The request body is read with a streaming 2 MiB cap: a larger declared `Content-Length`, or a chunked body that passes 2 MiB, gets a 413 without the whole body being buffered. `labelIds` may name at most 100 labels per mutation.
 
 **Ignored inputs**
 - `estimate` is accepted and ignored, and `issueEstimationType` is `notUsed`.

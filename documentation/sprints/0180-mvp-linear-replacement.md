@@ -315,7 +315,8 @@ Gate so far:
 - weather-app 41.
 
 Decisions not in ADR 0204:
-- A project's public `id` is `uuid5` of its row id. There is no migration and the value is stable.
+- A project's public `id` is `uuid5` of its row id. There is no migration and the value is stable (ADR 0204 §4).
+- Query limits (PR #64 review): depth 10 and a worst-case cost of 25,000, refused before execution with `QUERY_TOO_COMPLEX`. The heaviest real trace query costs 20,451 (ADR 0204 §4).
 - `Initiative.url` names `/initiatives/{id}`, which has no web route until `0188`.
 
 Still out of scope here: `0200` MCP compat tools and the `0188` owner UI.

@@ -196,3 +196,29 @@ def test_a_no_op_update_writes_no_event(session, world):
     count = session.query(IssueEvent).filter_by(issue_id=a1.id).count()
     svc.update(a1.id, label_ids=[la.id], title="A1", parent_id=None)
     assert session.query(IssueEvent).filter_by(issue_id=a1.id).count() == count
+
+
+def test_parse_identifier_survives_thousands_of_digits():
+    from issue_tracker.domain.linear import parse_identifier
+
+    assert parse_identifier("wea-0009001") == ("WEA", 9001)
+    assert parse_identifier("WEA-" + "9" * 5000) == ("WEA", 10**18)
+    assert parse_identifier("WEA-" + "0" * 5000 + "7") == ("WEA", 7)
+    assert parse_identifier("WEA-") is None and parse_identifier("-1") is None
+
+
+def test_identifier_lookups_past_int32_are_not_found(session, world):
+    a = world[0]
+    for value in ("WEA-" + "9" * 5000, f"WEA-{2**31}", "WEA-" + "9" * 19):
+        _not_found(lambda v=value: LinearIssueService(session).get_by_identifier(v, team_id=a.id))
+
+
+def test_label_count_is_capped(session, world):
+    a, _, pa, _, a1, *_ = world
+    labels = LabelService(session)
+    many = [labels.create(a.id, f"l{n}").id for n in range(101)]
+    with pytest.raises(DomainError, match="at most 100"):
+        LinearIssueService(session).create(pa.id, "x", label_ids=many)
+    with pytest.raises(DomainError, match="at most 100"):
+        LinearIssueService(session).update(a1.id, label_ids=many)
+    assert len(LinearIssueService(session).update(a1.id, label_ids=many[:100]).label_links) == 100

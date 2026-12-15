@@ -82,7 +82,14 @@ def test_cursor_round_trip_and_rejection():
     assert decode_cursor(cursor) == (NOW, 42)
     assert decode_cursor(encode_cursor(2.5, 7)) == (2.5, 7)
     assert decode_cursor(encode_cursor("name", 7)) == ("name", 7)
-    for bad in ("", "!!", "a" * 600, encode_cursor(NOW, 0), encode_cursor(NOW, 2**31), "é"):
+    import base64
+    import json
+
+    def raw(value):
+        return base64.urlsafe_b64encode(json.dumps(value).encode()).decode()
+
+    overflow = [raw(["t", "0001-01-01T00:00:00+05:00", 1]), raw(["t", "9999-12-31T23:59:59-05:00", 1])]
+    for bad in ("", "!!", "a" * 600, encode_cursor(NOW, 0), encode_cursor(NOW, 2**31), "é", *overflow):
         with pytest.raises(DomainError):
             decode_cursor(bad)
 

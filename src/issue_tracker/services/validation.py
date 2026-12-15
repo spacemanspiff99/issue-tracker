@@ -43,6 +43,7 @@ def canonical_uuid(value: str | None) -> str | None:
 
 MAX_INT32 = 2**31 - 1  # INTEGER columns; PostgreSQL raises NumericValueOutOfRange above this
 MAX_ISSUE_TITLE = 240  # Issue.title is VARCHAR(240)
+MAX_ISSUE_LABELS = 100  # labels per issue in one write; bounds the lookups a single mutation makes
 
 
 def issue_title(value: object) -> str:
