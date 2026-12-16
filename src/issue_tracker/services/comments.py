@@ -2,12 +2,15 @@
 
 Comments are append-only: there is no delete. An edit replaces the body and writes the
 previous body to issue_events, so no comment text is ever lost (IT-1).
+
+Every method takes an optional team_id. API callers pass the team of their key, and then a comment
+or issue of another team behaves exactly as if it did not exist. Web and stdio MCP callers have no
+team scope and omit it.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from uuid import UUID
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -18,10 +21,9 @@ from issue_tracker.domain.models import COMMENT_AUTHOR_KINDS, Comment, Issue, ut
 from issue_tracker.repositories.store import record_event
 from issue_tracker.services.teams import identifier
 from issue_tracker.services.tracker import DomainError
+from issue_tracker.services.validation import canonical_uuid, cap_actor, reject_nul
 
 MAX_PAGE = 50
-# Comment.author_name and IssueEvent.actor are both VARCHAR(120).
-MAX_ACTOR = 120
 
 
 def comment_url(comment: Comment, base_url: str | None = None) -> str:
@@ -43,12 +45,14 @@ class CommentService:
     def __init__(self, session: Session):
         self.session = session
 
-    def create(self, issue_id: int, body: str, author_kind: str, author_name: str) -> Comment:
-        issue = self._linear_issue(issue_id)
+    def create(
+        self, issue_id: int, body: str, author_kind: str, author_name: str, *, team_id: int | None = None
+    ) -> Comment:
+        issue = self._linear_issue(issue_id, team_id)
         body = self._body(body)
         if author_kind not in COMMENT_AUTHOR_KINDS:
             raise DomainError(f"Comment author kind must be one of {', '.join(COMMENT_AUTHOR_KINDS)}")
-        author = _actor(author_name)
+        author = cap_actor(author_name)
         if author is None:
             raise DomainError("Comment author is required")
         now = utc_now()
@@ -70,9 +74,12 @@ class CommentService:
             raise
         return comment
 
-    def edit(self, comment_uuid: str, body: str, actor: str | None = None) -> Comment:
-        comment = self.get(comment_uuid)
+    def edit(
+        self, comment_uuid: str, body: str, actor: str | None = None, *, team_id: int | None = None
+    ) -> Comment:
+        comment = self.get(comment_uuid, team_id=team_id)
         body = self._body(body)
+        actor = cap_actor(actor)
         if body == comment.body:
             return comment
         previous = comment.body
@@ -84,7 +91,7 @@ class CommentService:
                 comment.issue_id,
                 "comment_edited",
                 f"Comment {comment.uuid} edited. Previous body:\n{previous}",
-                _actor(actor),
+                actor,
             )
             self.session.commit()
         except SQLAlchemyError:
@@ -92,18 +99,29 @@ class CommentService:
             raise
         return comment
 
-    def get(self, comment_uuid: str) -> Comment:
-        key = _canonical_uuid((comment_uuid or "").strip())
-        comment = None if key is None else self.session.scalar(select(Comment).where(Comment.uuid == key))
+    def get(self, comment_uuid: str, *, team_id: int | None = None) -> Comment:
+        key = canonical_uuid(comment_uuid)  # garbage (e.g. NUL bytes) never reaches the driver
+        comment = None
+        if key is not None:
+            stmt = select(Comment).where(Comment.uuid == key)
+            if team_id is not None:
+                stmt = stmt.join(Issue, Comment.issue_id == Issue.id).where(Issue.team_id == team_id)
+            comment = self.session.scalar(stmt)
         if comment is None:
             raise DomainError("Comment was not found")
         return comment
 
     def list(
-        self, issue_id: int, limit: int = 10, cursor: str | None = None, newest_first: bool = True
+        self,
+        issue_id: int,
+        limit: int = 10,
+        cursor: str | None = None,
+        newest_first: bool = True,
+        *,
+        team_id: int | None = None,
     ) -> CommentPage:
         """Keyset page over (created_at, id). The cursor is the uuid of the last comment returned."""
-        issue = self._linear_issue(issue_id)
+        issue = self._linear_issue(issue_id, team_id)
         if not 1 <= limit <= MAX_PAGE:
             raise DomainError(f"Comment page size must be between 1 and {MAX_PAGE}")
         order = (Comment.created_at.desc(), Comment.id.desc()) if newest_first else (
@@ -112,7 +130,7 @@ class CommentService:
         )
         stmt = select(Comment).where(Comment.issue_id == issue.id)
         if cursor:
-            key = _canonical_uuid(cursor)
+            key = canonical_uuid(cursor)
             after = None if key is None else self.session.scalar(select(Comment).where(Comment.uuid == key))
             if after is None or after.issue_id != issue.id:
                 raise DomainError("Comment cursor is not valid for this issue")
@@ -131,9 +149,9 @@ class CommentService:
         page = rows[:limit]
         return CommentPage(page, page[-1].uuid if len(rows) > limit else None)
 
-    def _linear_issue(self, issue_id: int) -> Issue:
+    def _linear_issue(self, issue_id: int, team_id: int | None = None) -> Issue:
         issue = self.session.get(Issue, issue_id)
-        if issue is None:
+        if issue is None or (team_id is not None and issue.team_id != team_id):
             raise DomainError("Issue was not found")
         if issue.team_id is None:
             raise DomainError("Issue is not in a Linear team; legacy comments stay in the issue log")
@@ -143,19 +161,6 @@ class CommentService:
     def _body(body: str) -> str:
         if not (body or "").strip():
             raise DomainError("Comment body is required")
+        reject_nul(body, "Comment body")
         return body
 
-
-def _actor(name: str | None) -> str | None:
-    """Strip and cap an author or actor name to the column width; blank becomes None."""
-    cleaned = (name or "").strip()[:MAX_ACTOR].strip()
-    return cleaned or None
-
-
-def _canonical_uuid(value: str) -> str | None:
-    """Comment uuids are stored as str(uuid4()). Anything that does not parse is refused
-    before it reaches the database (a NUL byte would otherwise raise a driver DataError)."""
-    try:
-        return str(UUID(value))
-    except (ValueError, TypeError, AttributeError):
-        return None

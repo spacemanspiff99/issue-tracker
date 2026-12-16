@@ -68,3 +68,23 @@ def test_recovery_bundle_exports_sanitized_manifest_and_dry_run(session, tmp_pat
     assert "password_hash" not in serialized
     assert "APP_SECRET_KEY" not in serialized
     assert "guidance/sources.jsonl" in manifest.read_text(encoding="utf-8")
+
+
+def test_json_export_excludes_api_keys(session, tmp_path):
+    """ADR 0204 §7: api_keys never leave the database through a JSON export (IT-5)."""
+    from issue_tracker.services.api_keys import ApiKeyService
+    from issue_tracker.services.linear_issues import LinearIssueService
+    from issue_tracker.services.teams import WEA_STATES, TeamService
+
+    team = TeamService(session).create_team("WEA", "Weather", WEA_STATES, "Pending", next_number=9001)
+    project = TeamService(session).create_project(team.id, "weather-app")
+    LinearIssueService(session).create(project.id, "Exported")
+    created = ApiKeyService(session, "a-random-test-secret-0123456789abcdef").create(team.id, "export-probe-key")
+    output = tmp_path / "export.json"
+
+    export_json(session, project.id, output)
+
+    serialized = output.read_text()
+    assert "Exported" in serialized
+    for needle in (created.plaintext, created.key.key_hash, created.key.prefix, "export-probe-key", "api_key"):
+        assert needle not in serialized

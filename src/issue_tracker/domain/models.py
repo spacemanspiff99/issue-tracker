@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from uuid import uuid4
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -141,6 +142,165 @@ class Comment(Base):
     )
 
 
+class ProjectMilestone(Base):
+    """A project milestone (ADR 0204, issue 0194). Names are unique per project, case-sensitive."""
+
+    __tablename__ = "project_milestones"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, default=new_uuid)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    target_date: Mapped[date | None] = mapped_column(Date)
+    sort_order: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    created_at: Mapped[datetime] = now_column()
+
+    project: Mapped[Project] = relationship()
+
+    __table_args__ = (UniqueConstraint("project_id", "name", name="uq_project_milestones_project_name"),)
+
+
+# Matches vibecoding scripts/linear.py _INITIATIVE_STATUSES.
+INITIATIVE_STATUSES = ("Proposed", "Planned", "Active", "Completed", "Canceled")
+
+
+class Initiative(Base):
+    __tablename__ = "initiatives"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, default=new_uuid)
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str | None] = mapped_column(String(255))
+    content: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="Planned", nullable=False)
+    target_date: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = now_column()
+
+    projects: Mapped[list[Project]] = relationship(secondary="initiative_projects", order_by="Project.name")
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('Proposed', 'Planned', 'Active', 'Completed', 'Canceled')", name="ck_initiatives_status"
+        ),
+    )
+
+
+class InitiativeProject(Base):
+    __tablename__ = "initiative_projects"
+
+    initiative_id: Mapped[int] = mapped_column(ForeignKey("initiatives.id", ondelete="CASCADE"), primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+
+
+class ApiKey(Base):
+    """A team-scoped API key (ADR 0204, issue 0187). Only the SHA-256 digest is stored.
+
+    Never exported: recovery bundles and JSON exports exclude this table.
+    """
+
+    __tablename__ = "api_keys"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, default=new_uuid)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), nullable=False)
+    prefix: Mapped[str] = mapped_column(String(8), nullable=False)
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    created_at: Mapped[datetime] = now_column()
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    team: Mapped[Team] = relationship()
+
+
+UPLOAD_STATUSES = ("pending", "stored")
+
+
+class Upload(Base):
+    """A team-scoped file upload (ADR 0204 §3-4, issue 0196).
+
+    Created pending by fileUpload; the signed PUT stores the bytes once and marks it stored. The
+    file lives at UPLOAD_DIR/storage_path, where storage_path is derived from the uuid only, so a
+    client filename never reaches the filesystem. Asset URLs are built at render time.
+    """
+
+    __tablename__ = "uploads"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, default=new_uuid)
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), nullable=False, index=True)
+    filename: Mapped[str] = mapped_column(String(160), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    size: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False)
+    storage_path: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = now_column()
+
+    team: Mapped[Team] = relationship()
+
+    __table_args__ = (
+        CheckConstraint("status IN ('pending', 'stored')", name="ck_uploads_status"),
+        CheckConstraint("size > 0", name="ck_uploads_positive_size"),
+    )
+
+
+class Attachment(Base):
+    """An issue attachment (ADR 0204 §3, issue 0196): one of this tracker's uploads, or an external URL."""
+
+    __tablename__ = "attachments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, default=new_uuid)
+    issue_id: Mapped[int] = mapped_column(ForeignKey("issues.id", ondelete="CASCADE"), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(250), nullable=False)
+    upload_uuid: Mapped[str | None] = mapped_column(ForeignKey("uploads.uuid", ondelete="RESTRICT"))
+    url: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = now_column()
+
+    issue: Mapped[Issue] = relationship()
+    upload: Mapped[Upload | None] = relationship()
+
+    __table_args__ = (
+        CheckConstraint(
+            "(upload_uuid IS NULL AND url IS NOT NULL) OR (upload_uuid IS NOT NULL AND url IS NULL)",
+            name="ck_attachments_target",
+        ),
+    )
+
+
+RELATION_TYPES = ("blocks", "related", "duplicate")
+
+
+class IssueRelation(Base):
+    """A Linear issue relation (ADR 0204, issue 0193). issue_id is the source, related_issue_id the target.
+
+    blocks: source blocks target. duplicate: source is a duplicate of target. related: symmetric in
+    meaning, stored once as created.
+    """
+
+    __tablename__ = "issue_relations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, default=new_uuid)
+    issue_id: Mapped[int] = mapped_column(ForeignKey("issues.id", ondelete="CASCADE"), nullable=False, index=True)
+    related_issue_id: Mapped[int] = mapped_column(
+        ForeignKey("issues.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    type: Mapped[str] = mapped_column(String(20), nullable=False)
+    created_at: Mapped[datetime] = now_column()
+
+    issue: Mapped[Issue] = relationship(foreign_keys=[issue_id])
+    related_issue: Mapped[Issue] = relationship(foreign_keys=[related_issue_id])
+
+    __table_args__ = (
+        UniqueConstraint("issue_id", "related_issue_id", "type", name="uq_issue_relations_edge"),
+        CheckConstraint("issue_id <> related_issue_id", name="ck_issue_relations_not_self"),
+        CheckConstraint("type IN ('blocks', 'related', 'duplicate')", name="ck_issue_relations_type"),
+    )
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -234,6 +394,8 @@ class Issue(Base):
     description: Mapped[str | None] = mapped_column(Text)
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("issues.id", ondelete="SET NULL"))
     sort_order: Mapped[float] = mapped_column(Float, default=0.0, server_default="0", nullable=False)
+    milestone_id: Mapped[int | None] = mapped_column(ForeignKey("project_milestones.id", ondelete="SET NULL"))
+    milestone: Mapped[ProjectMilestone | None] = relationship(foreign_keys=[milestone_id])
 
     project: Mapped[Project] = relationship(back_populates="issues")
     category: Mapped[Category | None] = relationship(back_populates="issues")
