@@ -20,5 +20,4 @@ IT-4 `mcp` + `mcp-contract`, IT-5 `web` + `web-auth`, IT-6 `deployment` + `deplo
 
 [`settings.json`](settings.json) pre-approves read-only and test commands only.
 
-Codex (`AGENTS.md`, `.codex/`) and Cursor (`.cursor/`) guidance is separate and not maintained
-from Claude sessions. Edits here follow the `guidance-change` skill.
+Edits here follow the `guidance-change` skill.
