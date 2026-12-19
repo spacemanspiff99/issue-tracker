@@ -45,8 +45,7 @@ containers, never as a documented user-facing path.
   assumption in the commit/PR. Never assume past an approval gate (deploy, prod data,
   destructive ops, secrets). End with one report: changed files, commands run + results,
   blockers, assumptions.
-- **Harness boundaries.** `CLAUDE.md` + `.claude/` are Claude's guidance. `AGENTS.md`, `.codex/`,
-  `.cursor/` belong to Codex/Cursor: read for facts if useful, don't edit unless asked.
+- **One harness.** `CLAUDE.md` + `.claude/` are the only agent guidance; Codex and Cursor files were removed 2026-12-18.
   `spacemanspiff99/vibecoding` receives mirrors only — never hand-edit there.
 - **Git.** Single `main` branch. Work on a feature branch, one behavior change per PR. Run
   `git branch --show-current` before committing. Don't revert unrelated dirty-worktree changes.
