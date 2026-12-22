@@ -13,7 +13,7 @@ Until the app dogfoods itself, this repo's own tracker is markdown in `documenta
   `documentation/issues/` and `documentation/sprints/` + 1 (Glob both folders;
   never trust a remembered number). Files: `NNNN-kebab-title.md`.
 - Header lines: `# Issue NNNN: Title`, `Status: backlog|in-progress|done`, `Recommended model:`
-  (Claude sessions: e.g. `claude-opus-5-5 medium`), `Category gates:` (`IT-n` list), `Sprint: Sprint NNNN`.
+  (Claude sessions: e.g. `opus medium`), `Category gates:` (`IT-n` list), `Sprint: Sprint NNNN`.
 
 ## Issue body (keep it short)
 
@@ -27,7 +27,7 @@ UI issues: AC must be Playwright workflows with step-level expected results and 
 ## Closing
 
 Set `Status: done`; tick AC with evidence (command + result, commit SHA/PR). Record the
-originating model (e.g. `claude-opus-5-5 (effort: medium)`). Never close with a failing or
+originating model (the full ID that ran, e.g. `claude-opus-5-6 (effort: medium)`). Never close with a failing or
 skipped gate — record it under STOP instead.
 
 ## Recurring bug → ISSUE_LOG
