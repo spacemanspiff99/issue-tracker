@@ -26,7 +26,7 @@ triggers.
 3. Adding/removing/renaming a skill → update the `CLAUDE.md` skill index and `.claude/README.md`.
 4. Porting from another project: take the principle, not its hosts/branches/trackers
    (weather-app's Linear, `dev→prod`, `WEA-` tokens, LAN hosts don't apply here).
-5. Don't edit `AGENTS.md`, `.codex/`, `.cursor/` unless asked; never edit the vibecoding mirror.
+5. Never edit the vibecoding mirror.
 
 The mirror (`.github/workflows/mirror-rules.yml`) publishes `CLAUDE.md` and `.claude/` to
 `vibecoding/projects/issue-tracker/claude-guidance/` on push to `main`.

@@ -68,9 +68,6 @@ target/
 Thumbs.db
 .idea/
 .vscode/
-.cursor/*
-!.cursor/rules/
-!.cursor/rules/**
 *.swp
 *.swo
 *~
