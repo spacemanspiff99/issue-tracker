@@ -11,7 +11,7 @@ Environment:
 
 | Check | Command or step | Pass/Fail | Evidence | Blocker or notes |
 |---|---|---|---|---|
-| Compose config | `docker compose -f deployment/docker-compose.local.yml config` |  |  |  |
+| Compose config | `docker compose -f deployment/docker-compose.local.yml config --quiet` |  |  |  |
 | Build | `docker compose -f deployment/docker-compose.local.yml build` |  |  |  |
 | Migration | `docker compose -f deployment/docker-compose.local.yml run --rm app alembic upgrade head` |  |  |  |
 | Tests | `docker compose -f deployment/docker-compose.local.yml run --rm app python -m pytest tests/` |  |  |  |

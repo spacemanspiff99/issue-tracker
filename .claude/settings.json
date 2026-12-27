@@ -12,7 +12,31 @@
     ],
     "deny": [
       "Read(./.env)",
-      "Read(./backups/**)"
+      "Read(./backups/**)",
+      "Read(//**/.env)",
+      "Read(.env.*)",
+      "Read(*.env)",
+      "Read(!.env*.example)",
+      "Read(!.env*.template)",
+      "Read(!*.example.env)",
+      "Read(*.pem)",
+      "Read(*.key)",
+      "Read(*.p12)",
+      "Read(*.pfx)",
+      "Read(credentials.json)",
+      "Read(client_secret*.json)",
+      "Read(//**/.credentials*.json)",
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/**)",
+      "Read(~/.config/gh/hosts.yml)",
+      "Read(~/.kube/config)",
+      "Read(~/.docker/config.json)",
+      "Read(~/.netrc)",
+      "Bash(gh auth token*)",
+      "Bash(printenv)",
+      "Bash(env)",
+      "Bash(docker compose config)",
+      "Bash(docker compose * config)"
     ]
   },
   "hooks": {

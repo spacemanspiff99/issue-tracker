@@ -52,6 +52,6 @@ A new/renamed env var updates all of: `config.py`, `.env.example`, both compose 
 
 ## Verify
 
-`docker compose -f deployment/docker-compose.local.yml config` (and `docker-compose.app.yml`),
+`docker compose -f deployment/docker-compose.local.yml config --quiet` (and `docker-compose.app.yml`),
 `docker build -f deployment/Dockerfile .`, and after any deploy `curl -fsS $APP_BASE_URL/health`
 showing `"database": "ok"`.
