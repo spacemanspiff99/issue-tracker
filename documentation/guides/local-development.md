@@ -19,7 +19,7 @@ Run checks:
 ```bash
 docker compose -f deployment/docker-compose.local.yml run --rm app python -m pytest tests/
 docker compose -f deployment/docker-compose.local.yml run --rm app python -m issue_tracker.mcp.server --smoke
-docker compose -f deployment/docker-compose.local.yml config
+docker compose -f deployment/docker-compose.local.yml config --quiet
 ```
 
 Run one-off commands:
