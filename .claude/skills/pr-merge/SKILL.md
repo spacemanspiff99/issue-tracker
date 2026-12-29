@@ -1,14 +1,15 @@
 ---
 name: pr-merge
-description: Review and merge your own pull request automatically, with a Sonnet or Opus reviewer chosen by the PR's risk, without asking the owner. Use every time you open a pull request, before you hand a PR to the owner, and whenever the owner says they should not review or merge PRs.
+description: Review and merge your own pull request automatically, with a Sonnet or Opus reviewer chosen by the PR's risk, merging without asking unless the skill says the merge waits for the owner. Use every time you open a pull request, before you hand a PR to the owner, and whenever the owner says they should not review or merge PRs.
 ---
 <!-- Managed by spacemanspiff99/vibecoding baseline v2 (pr-review). Edit it there. -->
 
 # Review and merge your own PRs
 
-The owner does not review or merge PRs into `main`. You do, with
-an AI reviewer at the depth the change needs. Do not stop at "PR opened" and do
-not ask "should I merge?". Follow these steps every time, in order.
+You review PRs into `main` with an AI reviewer at the depth the
+change needs, and merge them unless step 6 or "What still waits for the owner"
+says the merge is theirs. For a merge those two allow, do not stop at "PR
+opened" or ask "should I merge?". Follow these steps every time, in order.
 
 1. **Open the PR** from a topic branch into `main`.
 2. **Get the tier:** `python3 scripts/pr_tier.py <PR number>`. It reads the
