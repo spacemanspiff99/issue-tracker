@@ -17,6 +17,16 @@ from issue_tracker.services.linear_issues import LinearIssueService
 from issue_tracker.services.relations import RelationService
 from issue_tracker.services.uploads import AttachmentService
 
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+
+
+class ResponseTooLarge(BaseException):  # noqa: N818
+    """Aborts execution once the response would pass MAX_RESPONSE_BYTES.
+
+    A BaseException, because graphql-core turns every Exception raised by a resolver into a
+    per-field error and carries on; this must stop the whole request instead.
+    """
+
 
 @dataclass
 class BatchLoader:
@@ -39,6 +49,10 @@ class BatchLoader:
             cache.update(self._load(kind, wanted))
             self.calls[kind] = self.calls.get(kind, 0) + 1
         return cache.get(issue_id, [])
+
+    def loaded(self, kind: str) -> list[list]:
+        """The lists loaded so far for one kind, one per primed issue."""
+        return list(self.cache.get(kind, {}).values())
 
     def _load(self, kind: str, ids: list[int]) -> dict[int, list]:
         session, team = self.session, self.team_id
@@ -68,4 +82,6 @@ class GraphQLContext:
     app_secret_key: str | None
     upload_dir: str
     loader: BatchLoader
-    response_bytes: int = 0  # running size of resolved values (schema.ResponseTooLarge)
+    response_bytes: int = 0  # running size of resolved values (ResponseTooLarge)
+    preloaded: set = field(default_factory=set)  # connection fields already preloaded in bulk
+    read_ahead: int = 0  # bytes of text read for parents before their page was resolved

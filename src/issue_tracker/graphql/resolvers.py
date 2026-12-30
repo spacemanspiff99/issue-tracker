@@ -12,10 +12,11 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from graphql import GraphQLError, GraphQLResolveInfo
+from graphql import GraphQLError, GraphQLResolveInfo, get_named_type
+from graphql.execution.collect_fields import collect_sub_fields
 
 from issue_tracker.domain.linear import PRIORITY_LABELS, stored_to_priority
-from issue_tracker.graphql.context import GraphQLContext
+from issue_tracker.graphql.context import MAX_RESPONSE_BYTES, GraphQLContext, ResponseTooLarge
 from issue_tracker.services.comments import CommentService, comment_url
 from issue_tracker.services.initiatives import InitiativeService
 from issue_tracker.services.issue_search import IssueSearchService
@@ -26,6 +27,7 @@ from issue_tracker.services.milestones import MilestoneService
 from issue_tracker.services.pagination import Page, as_utc, paginate
 from issue_tracker.services.relations import RelationService
 from issue_tracker.services.teams import TeamService, identifier, project_public_id
+from issue_tracker.services.text_loading import load_text
 from issue_tracker.services.tracker import DomainError
 from issue_tracker.services.uploads import AttachmentService, UploadService, attachment_url
 from issue_tracker.services.validation import MAX_ISSUE_LABELS
@@ -69,9 +71,92 @@ def _by_created(item: Any) -> tuple:
     return (as_utc(item.created_at), item.id)
 
 
+# -- large text -------------------------------------------------------------------------------
+#
+# Services read no large text column for this API unless asked (text_loading.defer_large_text).
+# Each connection asks for the columns the query selects, for its whole page at once.
+
+TEXT_FIELDS = ("description", "body", "content")
+# GraphQL fields that lead from a node to another object with text, and the attribute they read.
+LINKED = {"parent": "parent", "issue": "issue", "relatedIssue": "related_issue", "projectMilestone": "milestone"}
+
+
+def _subfields(info: GraphQLResolveInfo, graphql_type, field_nodes) -> dict:
+    """{field name: (field type, field nodes)} selected under field_nodes; aliases are merged and
+    fragments, @skip and @include are honoured, as execution does."""
+    selected = collect_sub_fields(info.schema, info.fragments, info.variable_values, graphql_type, field_nodes)
+    by_name: dict = {}
+    for nodes in selected.values():
+        name = nodes[0].name.value
+        if name in graphql_type.fields:  # not __typename
+            by_name.setdefault(name, (get_named_type(graphql_type.fields[name].type), []))[1].extend(nodes)
+    return by_name
+
+
+def _node_selection(info: GraphQLResolveInfo):
+    """What the query selects on this connection's nodes: (node type, field nodes), or None."""
+    return _subfields(info, get_named_type(info.return_type), info.field_nodes).get("nodes")
+
+
+def _load_selected_text(info, objects: list, node_type, field_nodes, *, required: bool) -> None:
+    """Read the selected text of objects, and of what they link to, one query per column.
+
+    The size is checked in SQL first. Text that cannot fit in the response is never read: a
+    required load then ends the request; an optional (look-ahead) load is skipped. Look-ahead text
+    may never be output, so all of it together is also held to one response's worth per request.
+    """
+    ctx = _ctx(info)
+    for name, (field_type, nodes) in _subfields(info, node_type, field_nodes).items():
+        if name in TEXT_FIELDS:
+            room = MAX_RESPONSE_BYTES - ctx.response_bytes
+            if not required:
+                room = min(room, MAX_RESPONSE_BYTES - ctx.read_ahead)
+            read = load_text(ctx.session, objects, name, room)
+            if read is None:
+                if required:
+                    raise ResponseTooLarge
+            elif not required:
+                ctx.read_ahead += read
+        elif name in LINKED:
+            linked = [getattr(obj, LINKED[name]) for obj in objects]
+            _load_selected_text(info, [o for o in linked if o is not None], field_type, nodes, required=required)
+
+
+def _preload(info, page_items: list, look_ahead: Callable[[], list] | None = None) -> None:
+    selection = _node_selection(info)
+    if selection is None or not page_items:
+        return
+    node_type, field_nodes = selection
+    if not set(_subfields(info, node_type, field_nodes)) & {*TEXT_FIELDS, *LINKED}:
+        return
+    key = id(info.field_nodes[0])
+    if look_ahead is not None and key not in _ctx(info).preloaded:
+        # A nested connection runs once per parent: read every parent's page in one go.
+        _ctx(info).preloaded.add(key)
+        _load_selected_text(info, look_ahead(), node_type, field_nodes, required=False)
+    _load_selected_text(info, page_items, node_type, field_nodes, required=True)
+
+
 def _issues_connection(info: GraphQLResolveInfo, page) -> dict:
     _ctx(info).loader.prime(issue.id for issue in page.items)
+    _preload(info, page.items)
     return _connection(page)
+
+
+def _page_connection(info: GraphQLResolveInfo, page: Page) -> dict:
+    _preload(info, page.items)
+    return _connection(page)
+
+
+def _batched_connection(info, kind: str, issue_id: int, key: Callable, first, after) -> Page:
+    loader = _ctx(info).loader
+    page = paginate(loader.get(kind, issue_id), key, first, after)
+
+    def every_parents_page() -> list:
+        return [item for items in loader.loaded(kind) for item in paginate(items, key, first, after).items]
+
+    _preload(info, page.items, every_parents_page)
+    return page
 
 
 # -- Query ----------------------------------------------------------------------------------
@@ -136,7 +221,7 @@ def q_issue(_root, info, id):  # noqa: A002
 def q_initiatives(_root, info, first=None, after=None):
     ctx = _ctx(info)
     initiatives = InitiativeService(ctx.session).list(ctx.team_id)
-    return _connection(paginate(initiatives, _by_created, first, after))
+    return _page_connection(info, paginate(initiatives, _by_created, first, after))
 
 
 def q_initiative(_root, info, id):  # noqa: A002
@@ -159,7 +244,7 @@ def team_states(team, info, first=None, after=None):
 
 def team_labels(team, info, first=None, after=None):
     labels = LabelService(_ctx(info).session).list(_same_team(info, team).id)
-    return _connection(paginate(labels, _by_created, first, after))
+    return _page_connection(info, paginate(labels, _by_created, first, after))
 
 
 def team_projects(team, info, first=None, after=None):
@@ -197,7 +282,7 @@ def project_issues(project, info, first=None, after=None, filter=None, orderBy=N
 def project_milestones(project, info, first=None, after=None):
     ctx = _ctx(info)
     milestones = MilestoneService(ctx.session).list(project.id, team_id=ctx.team_id)
-    return _connection(paginate(milestones, _by_created, first, after))
+    return _page_connection(info, paginate(milestones, _by_created, first, after))
 
 
 def issue_url(issue, info):
@@ -230,8 +315,7 @@ def issue_parent(issue, info):
 
 def _loaded(kind: str, key: Callable = _by_created):
     def resolve(issue, info, first=None, after=None):
-        items = _ctx(info).loader.get(kind, issue.id)
-        page = paginate(items, key, first, after)
+        page = _batched_connection(info, kind, issue.id, key, first, after)
         if kind == "children":
             _ctx(info).loader.prime(i.id for i in page.items)
         return _connection(page)
@@ -240,12 +324,8 @@ def _loaded(kind: str, key: Callable = _by_created):
 
 
 def issue_comments(issue, info, first=None, after=None, orderBy=None):  # noqa: N803
-    items = _ctx(info).loader.get("comments", issue.id)
-    if orderBy == "updatedAt":
-        page = paginate(items, lambda c: (as_utc(c.updated_at), c.id), first, after)
-    else:
-        page = paginate(items, _by_created, first, after)
-    return _connection(page)
+    key = (lambda c: (as_utc(c.updated_at), c.id)) if orderBy == "updatedAt" else _by_created
+    return _connection(_batched_connection(info, "comments", issue.id, key, first, after))
 
 
 def comment_url_field(comment, info):

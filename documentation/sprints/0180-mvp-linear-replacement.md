@@ -2,6 +2,8 @@
 
 Status: active. Tracker sprint `0180` (created 2026-11-17) holds issues `0181`–`0204` plus `0176`, `0144`, `0145`, `0152`. IDs match this plan. `0195` is the test-isolation follow-up, and `0204` is the ADR.
 
+Open owner decisions (live deploy SHA, HTTPS, Kopia, advisor pin): [`0180-owner-decisions-2026-12-12.md`](0180-owner-decisions-2026-12-12.md). The advisor pin (D1) was superseded on 2026-12-30.
+
 Created: 2026-11-17
 
 Recommended model/reasoning: `deep` (Claude Opus at high effort, GPT-5.5 `high`). The work touches tracker state integrity, MCP contracts, backups, and deployment.
@@ -316,7 +318,32 @@ Gate so far:
 
 Decisions made in `0197` (the first two are recorded in ADR 0204 §4):
 - A project's public `id` is `uuid5` of its row id. There is no migration and the value is stable (ADR 0204 §4).
-- Query limits (PR #64 reviews): depth 10, 64 response keys per selection, worst-case cost 60,000 (leaves included), refused before execution with `QUERY_TOO_COMPLEX`; responses over 8 MiB stop with `RESPONSE_TOO_LARGE`. The heaviest real trace query costs 46,001 (ADR 0204 §4).
+- Query limits (PR #64 reviews): depth 10, 64 response keys per selection, worst-case cost 60,000 (leaves included), refused before execution with `QUERY_TOO_COMPLEX`; documents over 15,000 tokens or 10,000 selections are refused; responses over 8 MiB stop with `RESPONSE_TOO_LARGE`; unbounded text is read only when selected. The heaviest real trace query costs 46,001 (ADR 0204 §4).
 - `Initiative.url` names `/initiatives/{id}`, which has no web route until `0188`.
 
 Still out of scope here: `0200` MCP compat tools and the `0188` owner UI.
+
+### Resume brief (2026-12-16, project paused by the owner)
+
+A fresh session told only "go" starts here. This replaces the 2026-12-10 pause brief (PR #54, closed as superseded). Verify against `git log origin/dev`, `gh pr list` and the tracker before acting. Owner decisions are in [`0180-owner-decisions-2026-12-12.md`](0180-owner-decisions-2026-12-12.md).
+
+**Merged into `dev` (head `e1a5ecd` when written):** #52 `0191`, #56 `0192`, #58 `0193`, #59 `0194`, #60 `0187` service layer, #63 `0196` uploads (migration `0011_uploads`), #62 `0187` HTTP auth, team scoping and NUL/overflow hygiene. Every merge had an independent Opus `branch-integration-reviewer` APPROVE against the then-current `dev`.
+
+**Live tracker:** runs `d657cc3` at migration `0004` with a real `APP_SECRET_KEY` (`0205` done). HTTPS is already live at `https://dev.it.462111.xyz` (infra session, 2026-12-14). The next live deploy runs migrations `0005`-`0011` and must be a new owner-confirmed full SHA from `dev`. Before it: set `SESSION_COOKIE_SECURE=true` and `APP_BASE_URL=https://dev.it.462111.xyz` in `live.env`. A restored copy of the live dump upgraded cleanly through `0010` with all existing rows unchanged (2026-12-14); rerun that check including `0011` if desired.
+
+**Open PR #64 (`0197` `/graphql` + `0202` trace replay), NOT merged, head `9a31963`.** Three review rounds, last verdict CHANGES REQUIRED. Functionally complete (SQLite 687 passed, PostgreSQL 688 passed; replay accounts for every trace line; relay67 49-57 are strict xfails for `0200`, weather-app 44-45 deferred to `0199`). Blockers still open, in order:
+1. **B3 (Critical):** `src/issue_tracker/graphql/limits.py` creates a new measuring state (visit counter and fragment memo) per operation, so a document with thousands of operations each spreading a large fragment costs about 2 minutes of CPU in validation (about 100 KB document, no data needed). Fix: one visit budget for the whole document (or measure only the executed operation via `operationName`, or cap operations per document), plus a test. ADR 0204 §4 and the docstring claim "linear per document"; make that true.
+2. **B4 (High):** `IssueSearchService.search` loads `Issue.description` and `CommentService.for_issues` loads every comment body even when not selected. With about 100 issues holding 1.5 MiB descriptions, a 2 KB query of 64 aliased `issues(first:250){nodes{id}}` takes 88.7 s (2.2 s with small text). The 8 MiB response guard counts only returned bytes. Fix: defer `description` and comment `body` in GraphQL list and batch loads, or cap stored text at write time; add a timing test with large stored text.
+3. M1: the 8 MiB guard counts UTF-8 length, not JSON-escaped length (control characters become 6 bytes); count escaped length or reject control characters on write.
+4. L2: raise the `graphql-core` floor to the first 3.2.x with `MaxIntrospectionDepthRule` and add a nested-introspection test. L3: write the IT-4/IT-5 checklist in the PR body.
+Limits as implemented: depth 10, cost ceiling 60,000 (real trace queries max 46,001), +100 per field doing its own per-parent query, 64 response keys per selection set, 8 MiB response guard. After fixes, rerun the full reviewer attack set (fragment doubling chains, alias floods, many operations, mutation-rooted cycles, seeded 500-issue PostgreSQL with huge text). Merge order with docs PRs: #64 first.
+
+**Other open PRs:** #61 (this decision document and this brief), #57 (advisor pattern; needs its integration review and the owner's two `settings.json` keys `"model": "claude-sonnet-5-5"`, `"advisorModel": "claude-opus-5-5"`). (#57 and its two keys were superseded 2026-12-30: the Claude Code advisor is deprecated, so do not apply `advisorModel`; the current rule is "Session Model" in [`CLAUDE.md`](../../CLAUDE.md).) #32 and #3 are older and target `main`; outside this sprint.
+
+**Next, after #64:** `0188` owner UI with `0144`, `0145`, `0152` (MagicPatterns-protected); web create/revoke for API keys lives in `0188`. `0200` MCP compat tools (needs the owner's Linear MCP schema capture). Acceptance phase `0198`, `0203` (confirm inferred trace lines relay67 13, 46, 47, 48 and weather-app 41, and that the real `linear.py` runs unmodified), `0199`, `0189`. Then the combined live deploy and `sprint-closeout`. `0165` is deferred past the MVP gate (D5); comments bump `updatedAt` (D6, record in `0197` ACs).
+
+**Tracker state (2026-12-16):** closed `0191`, `0192`, `0193`, `0194`, `0205`. `0187` stays in progress (web UI in `0188`; HTTP auth and team scoping merged). `0196` merged, tracker not yet updated. `0197`/`0202` in progress (PR #64). `0176` in progress (HTTPS live; app-side cookie settings pending the combined deploy). `0186` stays open until Kopia (WEA-3067) works. The Linear workspace connector was not signed in this session, so Linear (WEA issues) was not updated.
+
+**Follow-ups carried:** team-scope remaining uuid lookups (`TeamService.get_team_by_key` NUL; bound integer ids at services); `/assets` pre-flight in `remote-compose-deploy.sh` runs tests with the live uploads volume mounted: point `UPLOAD_DIR` at a temp dir; `uploads.team_id` CASCADE vs `attachments.upload_uuid` RESTRICT; `Upload.status` model default vs migration `server_default`; sprint row `0196` tier should read `deep`; `Initiative.url` has no route until `0188`; `authenticate()` `last_used_at` side-session holds a second pooled connection; `alembic check` reports 20 legacy nullable-FK mismatches (predates this sprint); `guard-destructive.sh` false positives (rule-change PR); re-mirror to vibecoding after #57; `0186` follow-ups.
+
+**Owner cleanup (needs your OK, never done by agents):** empty throwaway volumes `it_*` (including `it_fix_0187b_issue_tracker_pgdata`, `it_fix_0196_issue_tracker_pgdata`, `it_fix_0196_issue_tracker_uploads`, `it_rev_0196_issue_tracker_pgdata`, `it_rev_0196_issue_tracker_uploads`, earlier `it_gate_*`/`it_review_*`/`it_fix_*`), the untracked `deployment/docker-compose.local.yml.bak-wea2644-*`, and the duplicate uncommitted advisor edits in the main checkout (`feat/0186-scheduled-dumps`) after #57 merges. Worktrees under `/home/akun/it-wt-*` can be pruned after merge (`git worktree prune`).
