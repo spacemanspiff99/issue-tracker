@@ -2,7 +2,7 @@
 
 Status: active. Tracker sprint `0180` (created 2026-11-17) holds issues `0181`–`0204` plus `0176`, `0144`, `0145`, `0152`. IDs match this plan. `0195` is the test-isolation follow-up, and `0204` is the ADR.
 
-Open owner decisions (live deploy SHA, HTTPS, Kopia, advisor pin): [`0180-owner-decisions-2026-12-12.md`](0180-owner-decisions-2026-12-12.md).
+Open owner decisions (live deploy SHA, HTTPS, Kopia, advisor pin): [`0180-owner-decisions-2026-12-12.md`](0180-owner-decisions-2026-12-12.md). The advisor pin (D1) was superseded on 2026-12-30.
 
 Created: 2026-11-17
 
@@ -338,7 +338,7 @@ A fresh session told only "go" starts here. This replaces the 2026-12-10 pause b
 4. L2: raise the `graphql-core` floor to the first 3.2.x with `MaxIntrospectionDepthRule` and add a nested-introspection test. L3: write the IT-4/IT-5 checklist in the PR body.
 Limits as implemented: depth 10, cost ceiling 60,000 (real trace queries max 46,001), +100 per field doing its own per-parent query, 64 response keys per selection set, 8 MiB response guard. After fixes, rerun the full reviewer attack set (fragment doubling chains, alias floods, many operations, mutation-rooted cycles, seeded 500-issue PostgreSQL with huge text). Merge order with docs PRs: #64 first.
 
-**Other open PRs:** #61 (this decision document and this brief), #57 (advisor pattern; needs its integration review and the owner's two `settings.json` keys `"model": "claude-sonnet-5-5"`, `"advisorModel": "claude-opus-5-5"`). #32 and #3 are older and target `main`; outside this sprint.
+**Other open PRs:** #61 (this decision document and this brief), #57 (advisor pattern; needs its integration review and the owner's two `settings.json` keys `"model": "claude-sonnet-5-5"`, `"advisorModel": "claude-opus-5-5"`). (#57 and its two keys were superseded 2026-12-30: the Claude Code advisor is deprecated, so do not apply `advisorModel`; the current rule is "Session Model" in [`CLAUDE.md`](../../CLAUDE.md).) #32 and #3 are older and target `main`; outside this sprint.
 
 **Next, after #64:** `0188` owner UI with `0144`, `0145`, `0152` (MagicPatterns-protected); web create/revoke for API keys lives in `0188`. `0200` MCP compat tools (needs the owner's Linear MCP schema capture). Acceptance phase `0198`, `0203` (confirm inferred trace lines relay67 13, 46, 47, 48 and weather-app 41, and that the real `linear.py` runs unmodified), `0199`, `0189`. Then the combined live deploy and `sprint-closeout`. `0165` is deferred past the MVP gate (D5); comments bump `updatedAt` (D6, record in `0197` ACs).
 
