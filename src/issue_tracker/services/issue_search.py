@@ -91,6 +91,20 @@ class IssueSearchService:
         page = rows[:size]
         return IssuePage(page, [issue_cursor(issue, order_by) for issue in page], len(rows) > size, bool(after))
 
+    def count(
+        self, team_id: int, *, issue_filter: Mapping[str, object] | None = None, project_id: int | None = None
+    ) -> int:
+        """How many issues search() would return over all its pages (the web list's count)."""
+        team = self.session.get(Team, team_id)
+        if team is None:
+            raise DomainError("Team was not found")
+        conditions: list[ColumnElement[bool]] = [Issue.team_id == team.id]
+        if project_id is not None:
+            conditions.append(Issue.project_id == project_id)
+        if issue_filter:
+            conditions.append(self._filter(team, issue_filter))
+        return self.session.scalar(select(func.count(Issue.id)).where(*conditions)) or 0
+
     # -- filter translation ------------------------------------------------------------------
 
     def _filter(self, team: Team, spec: Mapping[str, object]) -> ColumnElement[bool]:
