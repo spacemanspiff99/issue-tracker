@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from issue_tracker.mcp import server, tools
+from issue_tracker.mcp import linear_compat, server, tools
 from issue_tracker.services.guidance_sync import GuidanceSyncService
 from issue_tracker.services.recovery_bundle import RecoveryBundleService
 from issue_tracker.services.tracker import CategoryService, IssueService, ProjectService
@@ -241,7 +241,8 @@ def test_every_registered_tool_runs_through_fastmcp_with_string_ids(engine, sess
     assert "status" in call("prompt.lint", {"prompt_text": "# P\n", "project_types": ["fastapi-jinja-postgres"]})
     assert "next" in call("sync.next_actions", {"project_types": ["fastapi-jinja-postgres"]})
 
-    assert called == set(server.smoke()["tools"])
+    # The Linear compat tools are exercised in test_mcp_linear_compat.py.
+    assert called == set(server.smoke()["tools"]) - set(linear_compat.TOOLS)
 
 
 def test_mcp_smoke_lists_expected_tools():
@@ -299,7 +300,7 @@ def test_registered_tools_match_smoke_list_and_tool_signatures(engine):
 
     assert set(registered) == set(server.smoke()["tools"])
     for name, tool in registered.items():
-        fn = getattr(tools, name.replace(".", "_"))
+        fn = linear_compat.TOOLS.get(name) or getattr(tools, name.replace(".", "_"))
         expected = set(inspect.signature(fn).parameters) - {"session"}
         assert set(tool.inputSchema.get("properties", {})) == expected, name
 
