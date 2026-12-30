@@ -40,7 +40,7 @@ Run browser and Playwright tests inside the image or app container only (see `do
 Use the aliases `sonnet` and `opus` in settings, commands and prompts, so a new release needs no edit here. Records of work that already ran keep the full model ID that ran.
 
 - Recommended main model: `sonnet` for `standard` work. The owner sets it with `"model": "sonnet"` in `.claude/settings.json` (agents cannot edit that file; see Enforced Guards).
-- `deep` work stays on Opus at high effort: delegate it to an `opus` subagent, or the owner starts the session with `--model opus`.
+- `deep` work stays on Opus at high effort: delegate it to an `opus` subagent, or the owner starts the session with `--model opus` (`/model` also saves a user-level default for other projects).
 - Do not set `advisorModel` or rely on the Claude Code advisor. It is deprecated and turns off in January 2027 ([advisor docs](https://code.claude.com/docs/en/advisor.md)).
 
 ### Tracker Access

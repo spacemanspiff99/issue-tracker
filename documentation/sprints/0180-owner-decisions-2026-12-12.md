@@ -8,7 +8,7 @@ Prepared by Claude Sonnet 5.5 (orchestrator) with Opus 5.5 reviewers. Each decis
 
 | Decision | Outcome |
 |---|---|
-| D1 | Accepted: full model IDs, via a PR into `dev` (#57). #55 closed as superseded. The owner still applies the two `settings.json` keys. |
+| D1 | Accepted: full model IDs, via a PR into `dev` (#57). #55 closed as superseded. The owner still applies the two `settings.json` keys. **Now superseded 2026-12-30: the Claude Code advisor is deprecated, so do not apply `advisorModel`; the current rule is "Session Model" in [`CLAUDE.md`](../../CLAUDE.md), which uses aliases instead of full IDs.** |
 | D2 | Accepted: redeployed `d657cc31836e67beffd619362fad31ffd145f08f` live. `/health` reports that SHA and the real `APP_SECRET_KEY` is in effect. Users log in again. |
 | D3 | Open. Caddy is already set up; the HTTPS change (Caddy site, AdGuard rewrite, certificate) runs in the `infra-orchestrator` session and waits for its operator's approval. Then set `SESSION_COOKIE_SECURE=true` and `APP_BASE_URL` in `live.env` and redeploy with an owner-confirmed SHA. |
 | D4 | Accepted: `0186` stays open until Kopia works. |
