@@ -169,6 +169,8 @@ Acceptance criteria (phase):
 
 ### `0188` Owner views
 
+Scope extended by the owner on 2026-12-30 with four workflows, split into `0206`-`0209`. Order and decisions: [`0188-owner-ui-plan.md`](0188-owner-ui-plan.md).
+
 - [ ] Issue detail shows the markdown description, comments timeline, attachments, relations, sub-issues, and labels, and is usable at phone width (browser check).
 - [ ] The board groups by the project's workflow states, and the list filters by state, label, priority, and milestone.
 - [ ] The `0140` carry-overs `0144`, `0145`, `0152` are checked, and closed or done.
