@@ -12,7 +12,7 @@ Core memory is [`../CLAUDE.md`](../CLAUDE.md) (imports [`../AGENTS.md`](../AGENT
 
 `settings.json` denies agent Edit/Write to itself, so an agent cannot quietly widen the committed permissions. The owner changes it by hand (or lifts the deny for one session). `settings.local.json` is per-machine and is not covered by that deny; the owner should treat changes to it as a permission grant too.
 
-The target session shape (Sonnet main model, Opus advisor; the owner applies the `model` and `advisorModel` settings keys) is described under "Advisor Pattern" in [`../CLAUDE.md`](../CLAUDE.md).
+The recommended main model (`sonnet`, with `opus` for `deep` work; the owner applies the `model` settings key) is described under "Session Model" in [`../CLAUDE.md`](../CLAUDE.md).
 
 Edits to anything here go through the `rule-change` skill.
 
