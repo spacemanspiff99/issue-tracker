@@ -1,0 +1,24 @@
+{% extends "linear_base.html" %}
+{% block body %}
+<div class="page-surface linear-page">
+  <h1>Labels for team {{ team.key }}</h1>
+  <p class="muted">Labels are shared by all of the team's projects.</p>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <form method="post" action="/teams/{{ team.key }}/labels" class="surface-card surface-card-body linear-inline">
+    <label>New label <input name="name" required maxlength="80"></label>
+    <label>Color <input name="color" type="color" value="#95a2b3"></label>
+    <label>Description <input name="description"></label>
+    <button type="submit">Create label</button>
+  </form>
+  {% for label in labels %}
+  <form method="post" action="/teams/{{ team.key }}/labels/{{ label.uuid }}" class="surface-card surface-card-body linear-inline">
+    <label>Name <input name="name" value="{{ label.name }}" required maxlength="80"></label>
+    <label>Color <input name="color" type="color" value="{{ label.color }}"></label>
+    <label>Description <input name="description" value="{{ label.description or '' }}"></label>
+    <button type="submit">Save</button>
+  </form>
+  {% else %}
+  <p class="muted">No labels yet.</p>
+  {% endfor %}
+</div>
+{% endblock %}

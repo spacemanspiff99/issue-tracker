@@ -1,0 +1,26 @@
+{% extends "linear_base.html" %}
+{% block body %}
+<div class="page-surface linear-page linear-wrap">
+  <h1>{{ initiative.name }}</h1>
+  <p>
+    <span class="badge">{{ initiative.status }}</span>
+    <span class="muted">{% if initiative.target_date %}Target {{ initiative.target_date }}{% else %}No target date{% endif %}</span>
+  </p>
+  {% if initiative.description %}<p>{{ initiative.description }}</p>{% endif %}
+  {% if initiative.content %}
+  <section class="surface-card surface-card-body markdown">{{ initiative.content|markdown }}</section>
+  {% endif %}
+  <section class="surface-card">
+    <div class="surface-card-header"><h2>Projects</h2></div>
+    <div class="surface-card-body">
+      <ul class="sidebar-list">
+        {% for linked in initiative.projects %}
+        <li><a href="/projects/{{ linked.id }}/issues">{{ linked.name }}</a></li>
+        {% else %}
+        <li class="muted">No projects linked.</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </section>
+</div>
+{% endblock %}

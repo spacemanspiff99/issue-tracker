@@ -1,0 +1,40 @@
+{% extends "linear_base.html" %}
+{% block body %}
+<div class="page-surface linear-page">
+  <h1>Linear workspace</h1>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  {% for name in conflicts %}
+  <p class="error">A project named "{{ name }}" already exists outside team {{ team_key }}. It was left unchanged, so this workspace has no {{ name }} project.</p>
+  {% endfor %}
+  <section class="surface-card">
+    <div class="surface-card-header"><h2>Setup</h2></div>
+    <div class="surface-card-body">
+      <p>Creates team {{ team_key }} (numbering from 9001) and the projects {{ names|join(", ") }}. Running it again only adds what is missing.</p>
+      <form method="post" action="/linear/setup" class="plain-form">
+        <button type="submit">Set up {{ team_key }}</button>
+      </form>
+    </div>
+  </section>
+  {% for team, projects in teams %}
+  <section class="surface-card">
+    <div class="surface-card-header"><h2>Team {{ team.key }}</h2></div>
+    <div class="surface-card-body">
+      <p class="muted">Next issue: {{ team.key }}-{{ team.next_number }}</p>
+      <p class="tag-row">
+        <a href="/teams/{{ team.key }}/labels">Labels</a>
+        <a href="/teams/{{ team.key }}/api-keys">API keys</a>
+      </p>
+      <ul class="sidebar-list">
+        {% for project in projects %}
+        <li><strong>{{ project.name }}</strong> &middot; <a href="/projects/{{ project.id }}/issues">Issues</a> &middot; <a href="/projects/{{ project.id }}/board">Board</a></li>
+        {% else %}
+        <li class="muted">No projects.</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </section>
+  {% else %}
+  <p class="muted">No team yet.</p>
+  {% endfor %}
+</div>
+{% endblock %}

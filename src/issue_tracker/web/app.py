@@ -16,6 +16,7 @@ from starlette.status import HTTP_303_SEE_OTHER
 
 from issue_tracker.config import get_settings, secret_is_default
 from issue_tracker.db import check_database, get_session
+from issue_tracker.domain.models import Issue, Project
 from issue_tracker.graphql import BatchLoader, GraphQLContext, execute_request
 from issue_tracker.logging import configure_logging
 from issue_tracker.repositories.store import Repository
@@ -43,7 +44,9 @@ from issue_tracker.services.uploads import (
     UploadService,
     write_limited,
 )
+from issue_tracker.web import linear_issue_routes, workspace_routes
 from issue_tracker.web.api_auth import ApiContext, install_api_auth, optional_api_context, require_api_key
+from issue_tracker.web.owner_common import find_row
 from issue_tracker.web.security import (
     clear_failed_login,
     hash_password,
@@ -224,6 +227,8 @@ def create_app() -> FastAPI:
         https_only=settings.session_cookie_secure,
         same_site="lax",
     )
+    app.include_router(workspace_routes.router)
+    app.include_router(linear_issue_routes.router)
 
     @app.middleware("http")
     async def log_request_summary(request: Request, call_next):
@@ -383,6 +388,8 @@ def create_app() -> FastAPI:
         session: Session = Depends(get_session),
     ):
         require_user(request, session)
+        if find_row(session, Project, project_id).team_id is not None:
+            return RedirectResponse(f"/projects/{project_id}/issues", status_code=HTTP_303_SEE_OTHER)
         return project_detail_response(
             request,
             session,
@@ -410,6 +417,8 @@ def create_app() -> FastAPI:
         session: Session = Depends(get_session),
     ):
         require_user(request, session)
+        if find_row(session, Project, project_id).team_id is not None:
+            return RedirectResponse(f"/projects/{project_id}/issues", status_code=HTTP_303_SEE_OTHER)
         project = ProjectService(session).get_project(project_id)
         issue_service = IssueService(session)
         if view not in BACKLOG_SAVED_VIEWS:
@@ -462,7 +471,9 @@ def create_app() -> FastAPI:
         session: Session = Depends(get_session),
     ):
         require_user(request, session)
-        project = ProjectService(session).get_project(project_id)
+        project = find_row(session, Project, project_id)
+        if project.team_id is not None:
+            return linear_issue_routes.board_response(request, session, project)
         repo = Repository(session)
         service = IssueService(session)
         sprints = repo.list_project_sprints(project_id)
@@ -732,6 +743,9 @@ def create_app() -> FastAPI:
     @app.get("/issues/{issue_id}", response_class=HTMLResponse)
     def issue_detail(request: Request, issue_id: int, session: Session = Depends(get_session)):
         require_user(request, session)
+        issue = find_row(session, Issue, issue_id)
+        if issue.team_id is not None:
+            return linear_issue_routes.issue_response(request, session, issue)
         context = issue_detail_context(session, issue_id)
         context["request"] = request
         return templates.TemplateResponse(request, "issue_detail.html", context)

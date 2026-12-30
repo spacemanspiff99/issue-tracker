@@ -1545,7 +1545,7 @@
         .backlog-row > * { grid-column: 2; }
         .backlog-row .drag-handle { grid-column: 1; grid-row: 1 / span 5; }
       }
-    </style>
+    </style>{% block extra_style %}{% endblock %}
   </head>
   <body>
     {% set current_path = request.url.path if request is defined else "" %}
@@ -1557,7 +1557,7 @@
         </div>
         <nav class="side-nav">
           <a href="/" class="{% if current_path == '/' or current_path.startswith('/search') %}active{% endif %}"><span class="nav-icon">#</span> Projects</a>
-          {% if project is defined %}
+          {% block side_nav_project %}{% if project is defined %}
           <a href="/projects/{{ project.id }}" class="{% if current_path == '/projects/' ~ project.id|string %}active{% endif %}"><span class="nav-icon">O</span> Overview</a>
           <a href="/projects/{{ project.id }}/intake" class="{% if current_path.endswith('/intake') %}active{% endif %}"><span class="nav-icon">I</span> Intake</a>
           <a href="/projects/{{ project.id }}/backlog" class="{% if current_path.endswith('/backlog') %}active{% endif %}"><span class="nav-icon">B</span> Backlog</a>
@@ -1568,7 +1568,7 @@
           <a href="/projects/{{ project.id }}/guidance-sync" class="{% if current_path.endswith('/guidance-sync') %}active{% endif %}"><span class="nav-icon">G</span> Guidance Sync</a>
           <a href="/projects/{{ project.id }}/planning" class="{% if current_path.endswith('/planning') %}active{% endif %}"><span class="nav-icon">P</span> Planning</a>
           <a href="/projects/{{ project.id }}/backup" class="{% if current_path.endswith('/backup') %}active{% endif %}"><span class="nav-icon">E</span> Backup</a>
-          {% endif %}
+          {% endif %}{% endblock %}
         </nav>
         <div class="local-indicator"><span>&gt; localhost:8000</span></div>
       </aside>
@@ -1578,16 +1578,16 @@
             <div class="header-title">
               <a class="mobile-brand" href="/">Issue Tracker</a>
               <span class="header-eyebrow">{% if project is defined %}Project workspace{% else %}Local tracker{% endif %}</span>
-              <span class="header-heading">{% if project is defined %}{{ project.name }}{% else %}Projects{% endif %}</span>
+              <span class="header-heading">{% block header_title %}{% if project is defined %}{{ project.name }}{% else %}Projects{% endif %}{% endblock %}</span>
             </div>
             <div class="header-actions">
-              <form class="app-search" method="get" action="{% if project is defined %}/projects/{{ project.id }}{% else %}/search{% endif %}">
+              {% block header_search %}<form class="app-search" method="get" action="{% if project is defined %}/projects/{{ project.id }}{% else %}/search{% endif %}">
                 <input name="{% if project is defined %}q{% else %}q{% endif %}" value="{{ query if query is defined else '' }}" placeholder="Search...">
                 <kbd>K</kbd>
-              </form>
-              {% if project is defined %}
+              </form>{% endblock %}
+              {% block header_create %}{% if project is defined %}
               <a class="button-link magic-button" href="/projects/{{ project.id }}#quick-create">Issue <kbd>C</kbd></a>
-              {% endif %}
+              {% endif %}{% endblock %}
               {% block header_actions %}{% endblock %}
             </div>
           </div>

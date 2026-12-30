@@ -1,0 +1,64 @@
+{% extends "linear_base.html" %}
+{% block body %}
+<header class="list-header">
+  <div>
+    <h1>Issues</h1>
+    {% if listing %}<span class="count-pill">{{ listing.total }}</span>{% endif %}
+  </div>
+  <a class="button-link" href="/projects/{{ project.id }}/board">Board</a>
+</header>
+<div class="page-surface-wide linear-page">
+  {% if error %}<p class="error">{{ error }} <a href="{{ path }}">Clear filters</a></p>{% endif %}
+  <form method="get" action="{{ path }}" class="filter-strip linear-inline">
+    <label>State
+      <select name="state">
+        <option value="">Any</option>
+        {% for state in states %}<option value="{{ state.name }}"{% if filters.state == state.name %} selected{% endif %}>{{ state.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Label
+      <select name="label">
+        <option value="">Any</option>
+        {% for label in labels %}<option value="{{ label.name }}"{% if filters.label == label.name %} selected{% endif %}>{{ label.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Priority
+      <select name="priority">
+        <option value="">Any</option>
+        {% for number, name in priority_labels.items() %}<option value="{{ number }}"{% if filters.priority == number|string %} selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Milestone
+      <select name="milestone">
+        <option value="">Any</option>
+        {% for milestone in milestones %}<option value="{{ milestone.name }}"{% if filters.milestone == milestone.name %} selected{% endif %}>{{ milestone.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit">Filter</button>
+    <a href="{{ path }}">Clear</a>
+  </form>
+  {% if listing %}
+  <section class="surface-card">
+    <ul class="linear-list">
+      {% for issue in listing.issues %}
+      <li class="linear-row" data-identifier="{{ identifier(issue) }}">
+        <span class="issue-id">{{ identifier(issue) }}</span>
+        <a class="linear-title backlog-title linear-wrap" href="/issues/{{ issue.id }}">{{ issue.title }}</a>
+        <span class="linear-labels tag-row">{% for label in listing.labels[issue.id] %}<span class="badge">{{ label.name }}</span>{% endfor %}</span>
+        <span class="priority-cell"><span class="priority-dot priority-{{ issue.priority }}"></span>{{ priority_labels[priority_number(issue.priority)] }}</span>
+        <span class="muted">{{ issue.state.name }}</span>
+        <span class="muted">{{ issue.updated_at.strftime("%Y-%m-%d") }}</span>
+      </li>
+      {% else %}
+      <li class="surface-card-body muted">No issues match.</li>
+      {% endfor %}
+    </ul>
+    <div class="surface-card-body muted">
+      Showing {{ listing.issues|length }} of {{ listing.total }}
+      {% if first_url %} &middot; <a href="{{ first_url }}">First page</a>{% endif %}
+      {% if next_url %} &middot; <a href="{{ next_url }}">Next 50</a>{% endif %}
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,65 @@
+{% extends "linear_base.html" %}
+{% block body %}
+<header class="board-header">
+  <div><h1>{{ project.name }} board</h1></div>
+  <a class="button-link" href="/projects/{{ project.id }}/issues">Issue list</a>
+</header>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<div class="linear-board">
+  {% for column in columns %}
+  <section class="board-column linear-column" data-state-name="{{ column.state.name }}" data-state="{{ column.state.uuid }}">
+    <h2><span><span class="state-dot" style="background: {{ column.state.color }}"></span>{{ column.state.name }}</span><span class="count-pill">{{ column.total }}</span></h2>
+    {% for issue in column.issues %}
+    <article class="issue-card linear-wrap" draggable="true" data-issue-id="{{ issue.id }}">
+      <div class="issue-card-top">
+        <span class="issue-id">{{ identifier(issue) }}</span>
+        <span class="priority-dot priority-{{ issue.priority }}" title="{{ priority_labels[priority_number(issue.priority)] }}"></span>
+      </div>
+      <a class="card-title" href="/issues/{{ issue.id }}">{{ issue.title }}</a>
+      <form method="post" action="/linear/issues/{{ issue.id }}/state" class="compact-form linear-inline">
+        <input type="hidden" name="from" value="board">
+        <label>Move to
+          <select name="state">
+            {% for other in columns %}<option value="{{ other.state.uuid }}"{% if other.state.id == column.state.id %} selected{% endif %}>{{ other.state.name }}</option>{% endfor %}
+          </select>
+        </label>
+        <button type="submit">Move</button>
+      </form>
+    </article>
+    {% else %}
+    <p class="muted">No issues.</p>
+    {% endfor %}
+    {% if column.total > column.issues|length %}
+    <p><a href="{{ list_url(column.state.name) }}">View all {{ column.total }} in the list</a></p>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
+<script>
+  // Dragging a card onto another column submits the card's own Move form; touch users use the form.
+  let dragged = null;
+  document.querySelectorAll(".linear-board [data-issue-id]").forEach((card) => {
+    card.addEventListener("dragstart", (event) => {
+      dragged = card;
+      event.dataTransfer.setData("text/plain", card.dataset.issueId);
+    });
+    card.addEventListener("dragend", () => { dragged = null; });
+  });
+  document.querySelectorAll(".linear-column").forEach((column) => {
+    column.addEventListener("dragover", (event) => {
+      if (!dragged) return;
+      event.preventDefault();
+      column.classList.add("drag-over");
+    });
+    column.addEventListener("dragleave", () => column.classList.remove("drag-over"));
+    column.addEventListener("drop", (event) => {
+      event.preventDefault();
+      column.classList.remove("drag-over");
+      if (!dragged || column.contains(dragged)) return;
+      const form = dragged.querySelector("form");
+      form.elements.state.value = column.dataset.state;
+      form.requestSubmit();
+    });
+  });
+</script>
+{% endblock %}

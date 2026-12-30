@@ -1,0 +1,164 @@
+{% extends "linear_base.html" %}
+{% block body %}
+<div class="page-surface-wide issue-page">
+<header class="issue-header">
+  <a href="/projects/{{ project.id }}/issues">Back to issues</a>
+  <div class="issue-kicker">
+    <span class="issue-id">{{ identifier(issue) }}</span>
+    <span class="badge state-{{ issue.status.value }}">{{ issue.state.name }}</span>
+  </div>
+  <h1 class="linear-wrap">{{ issue.title }}</h1>
+</header>
+{% if error %}<p class="error">{{ error }} <a href="/issues/{{ issue.id }}">Reload</a></p>{% endif %}
+<div class="issue-layout">
+<div class="linear-page">
+  <section class="surface-card surface-card-body markdown" id="description">
+    {% if issue.description %}{{ issue.description|markdown }}{% else %}<p class="muted">No description.</p>{% endif %}
+  </section>
+
+  <details class="surface-card" id="edit"{% if edit_open %} open{% endif %}>
+    <summary class="surface-card-header">Edit issue</summary>
+    <form method="post" action="/linear/issues/{{ issue.id }}/edit" class="plain-form surface-card-body">
+      <input type="hidden" name="version" value="{{ form.version }}">
+      <label>Title <input name="title" value="{{ form.title }}" required maxlength="240"></label>
+      {# The newline after the tag is dropped by the browser, so a leading blank line survives. #}
+      <label>Description (markdown) <textarea name="description" rows="12">
+{{ form.description }}</textarea></label>
+      <div class="row">
+        <label>State
+          <select name="state">
+            {% for state in states %}<option value="{{ state.uuid }}"{% if form.state == state.uuid %} selected{% endif %}>{{ state.name }}</option>{% endfor %}
+          </select>
+        </label>
+        <label>Priority
+          <select name="priority">
+            {% for number, name in priority_labels.items() %}<option value="{{ number }}"{% if form.priority == number|string %} selected{% endif %}>{{ name }}</option>{% endfor %}
+          </select>
+        </label>
+        <label>Milestone
+          <select name="milestone">
+            <option value="">None</option>
+            {% for milestone in milestones %}<option value="{{ milestone.uuid }}"{% if form.milestone == milestone.uuid %} selected{% endif %}>{{ milestone.name }}</option>{% endfor %}
+          </select>
+        </label>
+        <label>Parent (for example {{ team.key }}-9001) <input name="parent" value="{{ form.parent }}"></label>
+      </div>
+      <span>Labels</span>
+      <div class="linear-checks">
+        {% for label in labels %}
+        <label><input type="checkbox" name="labels" value="{{ label.uuid }}"{% if label.uuid in form.labels %} checked{% endif %}> {{ label.name }}</label>
+        {% else %}
+        <span class="muted">No labels. <a href="/teams/{{ team.key }}/labels">Create one</a></span>
+        {% endfor %}
+      </div>
+      <button type="submit">Save issue</button>
+    </form>
+  </details>
+
+  {% if attachments %}
+  <section class="surface-card" id="attachments">
+    <div class="surface-card-header"><h2>Attachments</h2></div>
+    <div class="surface-card-body linear-wrap">
+      {% for attachment in attachments %}
+      {% if attachment.is_image %}
+      <figure><a href="{{ attachment.url }}"><img src="{{ attachment.url }}" alt="{{ attachment.title }}" loading="lazy"></a><figcaption class="muted">{{ attachment.title }}</figcaption></figure>
+      {% elif attachment.url %}
+      <p><a href="{{ attachment.url }}" rel="nofollow noopener noreferrer">{{ attachment.title }}</a></p>
+      {% else %}
+      <p>{{ attachment.title }}</p>
+      {% endif %}
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="surface-card" id="sub-issues">
+    <div class="surface-card-header"><h2>Sub-issues</h2></div>
+    <div class="surface-card-body linear-wrap">
+      <ul class="sidebar-list">
+        {% for child in children %}
+        <li><a href="/issues/{{ child.id }}"><span class="issue-id">{{ identifier(child) }}</span> {{ child.title }}</a> <span class="badge">{{ child.state.name }}</span></li>
+        {% else %}
+        <li class="muted">No sub-issues.</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </section>
+
+  <section class="surface-card" id="relations">
+    <div class="surface-card-header"><h2>Relations</h2></div>
+    <div class="surface-card-body linear-wrap">
+      <ul class="sidebar-list">
+        {% for relation in relations %}
+        <li>
+          <form method="post" action="/linear/issues/{{ issue.id }}/relations/{{ relation.uuid }}/delete" class="linear-inline">
+            <span><strong>{{ relation.label }}</strong> <a href="/issues/{{ relation.other.id }}"><span class="issue-id">{{ identifier(relation.other) }}</span> {{ relation.other.title }}</a></span>
+            <button type="submit">Remove</button>
+          </form>
+        </li>
+        {% else %}
+        <li class="muted">No relations.</li>
+        {% endfor %}
+      </ul>
+      <form method="post" action="/linear/issues/{{ issue.id }}/relations" class="linear-inline">
+        <label>This issue
+          <select name="type">
+            <option value="blocks">blocks</option>
+            <option value="blocked_by">is blocked by</option>
+            <option value="duplicate">is a duplicate of</option>
+            <option value="related">is related to</option>
+          </select>
+        </label>
+        <label>Issue <input name="other" required placeholder="{{ team.key }}-9001"></label>
+        <button type="submit">Add relation</button>
+      </form>
+    </div>
+  </section>
+
+  <section class="surface-card" id="comments">
+    <div class="surface-card-header"><h2>Comments</h2></div>
+    <div class="surface-card-body">
+      <ol class="timeline-list">
+        {% for comment in comments %}
+        <li class="timeline-item" id="comment-{{ comment.uuid }}">
+          <p class="muted linear-wrap"><strong>{{ comment.author_name }}</strong>{% if comment.author_kind != "user" %} <span class="badge">{{ "bot" if comment.author_kind == "bot" else "API key" }}</span>{% endif %} &middot; {{ comment.created_at.strftime("%Y-%m-%d %H:%M") }} UTC</p>
+          <div class="markdown">{{ comment.body|markdown }}</div>
+        </li>
+        {% else %}
+        <li class="muted">No comments yet.</li>
+        {% endfor %}
+      </ol>
+      <form method="post" action="/linear/issues/{{ issue.id }}/comments" class="plain-form">
+        <label>Comment (markdown) <textarea name="body" required></textarea></label>
+        <button type="submit">Add comment</button>
+      </form>
+    </div>
+  </section>
+
+  <section class="surface-card" id="history">
+    <div class="surface-card-header"><h2>History</h2></div>
+    <div class="surface-card-body linear-wrap">
+      <ul class="sidebar-list">
+        {% for event in events %}
+        <li><span class="muted">{{ event.created_at.strftime("%Y-%m-%d %H:%M") }} &middot; {{ event.actor or "system" }}</span><br>{{ event.message }}</li>
+        {% else %}
+        <li class="muted">No history.</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </section>
+</div>
+<aside class="panel issue-sidebar linear-wrap">
+  <h2>Details</h2>
+  <ul class="sidebar-list">
+    <li>State: {{ issue.state.name }}</li>
+    <li>Priority: {{ priority_labels[priority_number(issue.priority)] }}</li>
+    <li>Labels: {% for label in issue_labels %}<span class="badge">{{ label.name }}</span> {% else %}<span class="muted">none</span>{% endfor %}</li>
+    <li>Milestone: {{ issue.milestone.name if issue.milestone else "none" }}</li>
+    <li>Parent: {% if issue.parent %}<a href="/issues/{{ issue.parent.id }}">{{ identifier(issue.parent) }} {{ issue.parent.title }}</a>{% else %}<span class="muted">none</span>{% endif %}</li>
+    <li>Project: <a href="/projects/{{ project.id }}/issues">{{ project.name }}</a></li>
+  </ul>
+</aside>
+</div>
+</div>
+{% endblock %}

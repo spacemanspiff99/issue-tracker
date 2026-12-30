@@ -1,0 +1,47 @@
+{% extends "linear_base.html" %}
+{% block body %}
+<div class="page-surface linear-page">
+  <h1>API keys for team {{ team.key }}</h1>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  {% if created %}
+  <section class="surface-card">
+    <div class="surface-card-header"><h2>New key "{{ created.key.name }}"</h2></div>
+    <div class="surface-card-body">
+      <p><strong>Copy it now. It will not be shown again.</strong></p>
+      <code class="linear-key" id="new-key">{{ created.plaintext }}</code>
+    </div>
+  </section>
+  {# Drop the POST from the history entry, so a reload shows the list instead of creating a second key. #}
+  <script>history.replaceState(null, "", window.location.pathname);</script>
+  {% endif %}
+  {% if secret_is_default %}
+  <p class="error">Set a random APP_SECRET_KEY before creating API keys.</p>
+  {% endif %}
+  <form method="post" action="/teams/{{ team.key }}/api-keys" class="surface-card surface-card-body linear-inline">
+    <label>Key name <input name="name" required maxlength="120" placeholder="for example the host that will use it"></label>
+    <button type="submit">Create key</button>
+  </form>
+  <table>
+    <tr><th>Name</th><th>Starts with</th><th>Created (UTC)</th><th>Last used (UTC)</th><th>Status</th></tr>
+    {% for key in keys %}
+    <tr>
+      <td class="linear-wrap">{{ key.name }}</td>
+      <td><code>{{ key.prefix }}</code></td>
+      <td>{{ key.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+      <td>{{ key.last_used_at.strftime("%Y-%m-%d %H:%M") if key.last_used_at else "Never" }}</td>
+      <td>
+        {% if key.revoked_at %}
+        <span class="badge state-cancelled">Revoked</span>
+        {% else %}
+        <form method="post" action="/teams/{{ team.key }}/api-keys/{{ key.uuid }}/revoke" class="plain-form" onsubmit="return confirm('Revoke this key? Scripts using it stop working.')">
+          <button type="submit">Revoke</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5" class="muted">No keys yet.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}
