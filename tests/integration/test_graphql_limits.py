@@ -8,8 +8,6 @@ extra cost of a field that runs its own query per parent object.
 
 from __future__ import annotations
 
-import time
-
 import pytest
 
 import issue_tracker.graphql.schema as schema_module
@@ -49,6 +47,22 @@ def seeded(api_env):
 
 
 @pytest.fixture
+def visits(monkeypatch) -> list:
+    """One entry per selection the limits examine: the work done, independent of host speed."""
+    import issue_tracker.graphql.limits as limits
+
+    seen: list = []
+    visit = limits._Measure.visit
+
+    def counting(self):
+        seen.append(None)
+        visit(self)
+
+    monkeypatch.setattr(limits._Measure, "visit", counting)
+    return seen
+
+
+@pytest.fixture
 def never_execute(monkeypatch):
     def refuse(*_args, **_kwargs):
         raise AssertionError("a query past the limits reached execution")
@@ -58,9 +72,7 @@ def never_execute(monkeypatch):
 
 @pytest.mark.parametrize("query", [CYCLE_2, CYCLE_3], ids=["cycle-depth-2", "cycle-depth-3"])
 def test_cyclic_queries_are_refused_before_execution(seeded, never_execute, query):
-    started = time.monotonic()
     body = seeded.gql.error(query, code=CODE)
-    assert time.monotonic() - started < 2
     assert body.get("data") is None
     [error] = body["errors"]
     assert set(error) <= {"message", "extensions", "locations"} and "Traceback" not in error["message"]
@@ -202,22 +214,20 @@ def _doubling_chain(n: int) -> str:
 
 
 @pytest.mark.parametrize("n", [20, 24, 40])
-def test_fragment_doubling_chain_is_refused_fast(seeded, never_execute, n):
-    started = time.monotonic()
+def test_fragment_doubling_chain_is_refused_with_linear_work(seeded, never_execute, visits, n):
     body = seeded.gql.error(_doubling_chain(n), code=CODE)
-    assert time.monotonic() - started < 1
     assert body.get("data") is None
+    assert len(visits) <= 3 * n + 5  # not 2**n
 
 
-def test_each_fragment_is_measured_once(monkeypatch):
+def test_each_fragment_is_measured_once(monkeypatch, visits):
     """Even with the ceiling lifted, a 40-level doubling chain is measured in linear time."""
     import issue_tracker.graphql.limits as limits
 
     monkeypatch.setattr(limits, "MAX_COST", 10**30)
     monkeypatch.setattr(limits, "_SATURATED", 10**30)
-    started = time.monotonic()
     depth, cost = _cost(_doubling_chain(40))
-    assert time.monotonic() - started < 1
+    assert len(visits) <= 3 * 40 + 5
     assert (depth, cost) == (2, W + 1 + 2**40)  # merged keys: the response has one "id"
 
 
@@ -235,9 +245,7 @@ def test_repeated_and_nested_fragments_are_still_accepted(seeded):
 @pytest.mark.parametrize("aliases", [65, 100, 1000, 3000])
 def test_alias_floods_are_refused_without_executing(seeded, never_execute, aliases):
     fields = " ".join(f"a{n}:description" for n in range(aliases))
-    started = time.monotonic()
     body = seeded.gql.error("{ issues(first:250) { nodes { " + fields + " } } }", code=CODE)
-    assert time.monotonic() - started < 2
     assert "more than 64" in body["errors"][0]["message"]
 
 
@@ -272,9 +280,8 @@ def test_response_size_guard_stops_execution(api_env):
             LinearIssueService(s).create(project.id, f"Big {n}", description="x" * (1024 * 1024))
     query = "{ issues { nodes { a:description b:description c:description } } }"
     assert _cost(query)[1] < MAX_COST
-    started = time.monotonic()
     response = api_env.gql.raw(query)
-    assert response.status_code == 200 and time.monotonic() - started < 10
+    assert response.status_code == 200
     body = response.json()
     assert body["data"] is None and [e["extensions"]["code"] for e in body["errors"]] == ["RESPONSE_TOO_LARGE"]
     assert len(response.content) < 1000

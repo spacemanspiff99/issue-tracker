@@ -10,12 +10,12 @@ from __future__ import annotations
 import contextlib
 import re
 import signal
-import time
 
 import pytest
 from graphql import parse, specified_rules
 from sqlalchemy import event
 
+import issue_tracker.graphql.limits as limits
 import issue_tracker.graphql.schema as schema_module
 from issue_tracker.graphql.limits import MAX_TOKENS, measure
 from issue_tracker.graphql.schema import MAX_RESPONSE_BYTES, get_schema
@@ -58,15 +58,23 @@ _UNITS = {
 
 
 @pytest.mark.parametrize("kind", list(_UNITS))
-def test_many_operations_share_one_measuring_budget(kind):
+def test_many_operations_share_one_measuring_budget(kind, monkeypatch):
     unit, extra = _UNITS[kind]
     query = extra + "fragment F on Query { " + unit * 4000 + "} "
     query += " ".join(f"query q{n} {{ ...F }}" for n in range(2000))
     document = parse(query)
-    with deadline(5), pytest.raises(Exception, match="selections"):
-        started = time.monotonic()
+    visits = []
+    visit = limits._Measure.visit
+
+    def counting(self):
+        visits.append(None)
+        visit(self)
+
+    monkeypatch.setattr(limits._Measure, "visit", counting)
+    # The deadline only stops the old per-operation behaviour (minutes); the assert is on the work.
+    with deadline(60), pytest.raises(Exception, match="selections"):
         measure(get_schema(), document, {})
-    assert time.monotonic() - started < 1
+    assert len(visits) == limits.MAX_VISITS + 1
 
 
 def test_a_document_past_the_token_limit_is_refused_before_validation(api_env, monkeypatch):
