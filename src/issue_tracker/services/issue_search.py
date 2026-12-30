@@ -296,6 +296,8 @@ def _string_condition(column, comp: Mapping) -> ColumnElement[bool]:
                 parts.append(func.substr(column, 1, len(value)) == value if value else column.is_not(None))
             elif op == "eqIgnoreCase":
                 parts.append(func.lower(column) == value.lower())
+            elif op == "containsIgnoreCase":  # MCP list_issues query; not in the GraphQL SDL
+                parts.append(func.lower(column).contains(value.lower(), autoescape=True))
             else:
                 raise DomainError(f"String comparator {op} is not supported")
         else:
