@@ -38,7 +38,13 @@ The owner asked for Sonnet implementers (2026-12-30). Merge reviews stay on the 
 
 ## Divergences from the mockups
 
-None recorded yet, apart from the bulk "Sprint" action above.
+Apart from the bulk "Sprint" action above, from `0188`:
+
+- **Sidebar.** Linear-mode pages keep the existing light MagicPatterns sidebar, not the mockup's dark one. It shows Issues, Board, Labels, API keys and Workspace. Triage and Releases arrive with `0209` and `0207`; there is no Sprints entry.
+- **Header.** Linear-mode pages hide the legacy search box and "Issue" button, because neither works on them (quick add is `0208`).
+- **Issue list.** Filters are four select boxes with a Filter button, and paging is a "Next 50" link that keeps the filters in the URL. Search, saved views, grouping, sorting, chips, bulk edit and keyboard shortcuts are `0206`.
+- **No mockup.** The issue page, board, labels, API keys, workspace setup and initiative pages have none; they reuse the existing cards, badges and board styles. The board scrolls sideways, and a card moves by its own "Move to" control or by dragging.
+- **Phone width.** Linear-mode pages override the shell's column widths so that they fit 390 px. Legacy project pages do not fit (the sidebar strip makes them about 1200 px wide). That predates `0188` and was left unchanged.
 
 ## STOP
 

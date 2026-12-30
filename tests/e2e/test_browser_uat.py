@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import os
+import re
+import struct
+import zlib
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -8,7 +11,11 @@ import pytest
 from playwright.sync_api import Page, expect, sync_playwright
 
 from issue_tracker.db import SessionLocal
-from issue_tracker.domain.models import Issue, Project, User
+from issue_tracker.domain.models import ApiKey, Issue, Project, Team, User
+from issue_tracker.services.labels import LabelService
+from issue_tracker.services.linear_issues import LinearIssueService
+from issue_tracker.services.milestones import MilestoneService
+from issue_tracker.services.relations import RelationService
 from issue_tracker.web.security import hash_password
 
 BASE_URL = os.environ.get("UAT_BASE_URL", "http://127.0.0.1:8000")
@@ -18,6 +25,7 @@ PASSWORD = os.environ.get("UAT_PASSWORD", "uat-password")
 SCREENSHOT_DIR = Path("exports/browser-uat-0168")
 NOTE_PATH = Path("documentation/uat/2026-05-27-sprint-0168-uat-browser.md")
 AUTOSAVE_TIMEOUT_MS = 15_000
+OWNER_SCREENSHOT_DIR = Path(os.environ.get("UAT_OWNER_SCREENSHOT_DIR", "exports/browser-uat-0188"))
 CHROMIUM_ARGS = ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"]
 if BASE_URL.startswith("http://") and "localhost" not in BASE_URL and "127.0.0.1" not in BASE_URL:
     CHROMIUM_ARGS.append(f"--unsafely-treat-insecure-origin-as-secure={BASE_URL}")
@@ -318,3 +326,200 @@ def test_browser_manual_uat_desktop_and_mobile():
                 archive_project(project_id)
 
     write_uat_note(setup_note)
+
+
+# -- Issue 0188: owner pages for Linear-mode projects ---------------------------------------------
+
+
+def tiny_png(width: int = 160, height: int = 90) -> bytes:
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    rows = b"".join(b"\x00" + b"\x7c\x3a\xed" * width for _ in range(height))
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
+def owner_shot(page: Page, name: str) -> None:
+    expect(page.locator("body")).to_be_visible()
+    # Against the configured width: in mobile emulation window.innerWidth grows with wide content.
+    width = page.viewport_size["width"]
+    assert page.evaluate("document.documentElement.scrollWidth") <= width + 2, name
+    OWNER_SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
+    page.screenshot(path=OWNER_SCREENSHOT_DIR / f"{name}.png", full_page=True)
+
+
+def seed_linear_issue(suffix: str) -> dict[str, object]:
+    """Content an agent would have written (there is no web quick add until 0208)."""
+    with SessionLocal() as session:
+        team = session.query(Team).filter_by(key="WEA").one()
+        project = session.query(Project).filter_by(team_id=team.id, name="weather-app").one()
+        issues = LinearIssueService(session)
+        parent = issues.create(project.id, f"Offline mode {suffix}", actor="uat")
+        main = issues.create(
+            project.id,
+            f"Cache radar tiles for offline map view {suffix}",
+            "## Goal\n\nThe map is **useful with no signal**.\n\n- [ ] tiles cached\n- [ ] shows an \"as of\" time\n\n"
+            "```\nradar.cache(max_mb=50)\n```\n\n<script>window.pwned=1</script> [bad](javascript:alert(1))",
+            priority=2,
+            parent_id=parent.id,
+            actor="uat",
+        )
+        issues.create(project.id, f"Eviction policy {suffix}", parent_id=main.id, actor="uat")
+        blocked = issues.create(project.id, f"Offline banner {suffix}", priority=3, actor="uat")
+        RelationService(session).create(main.id, blocked.id, "blocks", actor="uat")
+        labels = LabelService(session)
+        try:
+            label = labels.get(team.id, "maps")
+        except Exception:
+            label = labels.create(team.id, "maps", "#0f783c")
+        labels.set_issue_labels(main.id, [label.id, labels.get(team.id, "release-7.1").id], actor="uat")
+        milestones = MilestoneService(session)
+        milestone = milestones.create(project.id, f"Release {suffix}")
+        milestones.assign(main.id, milestone.uuid, actor="uat")
+        return {
+            "id": main.id,
+            "project": project.id,
+            "identifier": f"WEA-{main.number}",
+            "title": main.title,
+            "milestone": milestone.name,
+        }
+
+
+def attach_screenshot(page: Page, key: str, issue_identifier: str) -> None:
+    """Upload through the API with the key the owner just created."""
+
+    def gql(query: str, variables: dict) -> dict:
+        response = page.request.post(
+            f"{BASE_URL}/graphql", data={"query": query, "variables": variables}, headers={"Authorization": key}
+        )
+        body = response.json()
+        assert response.ok and "errors" not in body, body
+        return body["data"]
+
+    png = tiny_png()
+    upload = gql(
+        "mutation($s:Int!){fileUpload(contentType:\"image/png\",filename:\"radar.png\",size:$s)"
+        "{uploadFile{uploadUrl assetUrl}}}",
+        {"s": len(png)},
+    )["fileUpload"]["uploadFile"]
+    put_path = upload["uploadUrl"].split("/uploads/", 1)[1]
+    put = page.request.put(f"{BASE_URL}/uploads/{put_path}", data=png, headers={"Content-Type": "image/png"})
+    assert put.ok, put.status
+    gql(
+        "mutation($i:AttachmentCreateInput!){attachmentCreate(input:$i){success}}",
+        {"i": {"issueId": issue_identifier, "title": "Radar mock", "url": upload["assetUrl"]}},
+    )
+    gql(
+        "mutation($i:CommentCreateInput!){commentCreate(input:$i){success}}",
+        {"i": {"issueId": issue_identifier, "body": "Picked up. Tiles are **capped at 50 MB**."}},
+    )
+
+
+def key_count() -> int:
+    with SessionLocal() as session:
+        return session.query(ApiKey).count()
+
+
+def board_column(page: Page, state: str):
+    return page.locator(f'.linear-column[data-state-name="{state}"]')
+
+
+def run_owner_flow(page: Page, size: str) -> None:
+    login_or_setup(page)
+    suffix = f"{size} {datetime.now(UTC).strftime('%H%M%S')}"
+
+    # Setup, safe to click twice.
+    page.click('a:has-text("Linear workspace")')
+    for _ in range(2):
+        page.click('button:has-text("Set up WEA")')
+        expect(page.locator("h2", has_text="Team WEA")).to_be_visible()
+    for name in ("weather-app", "matterhub", "relay67"):
+        expect(page.locator("li", has_text=name).first).to_be_visible()
+    owner_shot(page, f"{size}-workspace")
+
+    # API key: shown once; a reload must neither show it nor create another.
+    page.click('a:has-text("API keys")')
+    key_name = f"uat key {suffix}"
+    page.fill('input[name="name"]', key_name)
+    page.click('button:has-text("Create key")')
+    key = page.locator("#new-key").inner_text().strip()
+    assert key.startswith("it_")
+    owner_shot(page, f"{size}-api-key-created")
+    before = key_count()
+    page.reload()
+    expect(page.locator("#new-key")).to_have_count(0)
+    assert key not in page.content() and key_count() == before
+
+    issue = seed_linear_issue(suffix)
+    attach_screenshot(page, key, issue["identifier"])
+    page.reload()
+    row = page.locator("tr", has_text=key_name)
+    expect(row).not_to_contain_text("Never")
+    owner_shot(page, f"{size}-api-keys")
+
+    page.click('.side-nav a:has-text("Labels")')
+    expect(page.locator('input[value="release-7.1"]')).to_be_visible()
+    owner_shot(page, f"{size}-labels")
+
+    # Issue page: rendered markdown, inline image, inert hostile text, comment, edit.
+    page.goto(f"{BASE_URL}/issues/{issue['id']}")
+    expect(page.locator("#description h2")).to_have_text("Goal")
+    assert page.evaluate("window.pwned === undefined")
+    expect(page.locator('a[href^="javascript:"]')).to_have_count(0)
+    image = page.locator("#attachments img")
+    image.scroll_into_view_if_needed()
+    expect(image).to_be_visible()
+    page.wait_for_function("document.querySelector('#attachments img').naturalWidth > 0")
+    comment = f"Owner comment {suffix}"
+    page.fill('#comments textarea[name="body"]', comment)
+    page.click('button:has-text("Add comment")')
+    expect(page.locator("#comments .timeline-item").last).to_contain_text(comment)
+    page.click("#edit summary")
+    page.select_option('#edit select[name="priority"]', label="Urgent")
+    owner_shot(page, f"{size}-issue-edit-open")
+    page.click('button:has-text("Save issue")')
+    expect(page.locator(".issue-sidebar")).to_contain_text("Priority: Urgent")
+    owner_shot(page, f"{size}-issue-detail")
+
+    # Board: move with the card's own control.
+    page.goto(f"{BASE_URL}/projects/{issue['project']}/board")
+    card = page.locator(f'[data-issue-id="{issue["id"]}"]')
+    card.locator('select[name="state"]').select_option(label="In Progress")
+    card.locator('button:has-text("Move")').click()
+    expect(board_column(page, "In Progress").locator(f'[data-issue-id="{issue["id"]}"]')).to_be_visible()
+    if size == "desktop":  # and by dragging
+        card.locator(".issue-id").drag_to(board_column(page, "In Review").locator("h2"))
+        expect(board_column(page, "In Review").locator(f'[data-issue-id="{issue["id"]}"]')).to_be_visible()
+    card.locator('select[name="state"]').select_option(label="Duplicate")
+    card.locator('button:has-text("Move")').click()
+    expect(page.locator(".error")).to_contain_text("requires a duplicate relation")
+    owner_shot(page, f"{size}-board")
+
+    # List: filters are applied on the server and kept in the URL.
+    page.goto(f"{BASE_URL}/projects/{issue['project']}/issues")
+    page.select_option('select[name="milestone"]', label=issue["milestone"])
+    page.select_option('select[name="priority"]', label="Urgent")
+    page.click('button:has-text("Filter")')
+    expect(page).to_have_url(re.compile(r"priority=1&milestone=Release"))
+    expect(page.locator(".linear-row[data-identifier]")).to_have_count(1)
+    expect(page.locator(".linear-row")).to_contain_text(issue["title"])
+    owner_shot(page, f"{size}-list-filtered")
+    page.click('a:has-text("Clear")')
+    owner_shot(page, f"{size}-list")
+
+
+def test_browser_linear_owner_flow():
+    ensure_login_user()
+    with sync_playwright() as playwright:
+        for size, options in (
+            ("desktop", {"viewport": {"width": 1365, "height": 900}}),
+            ("mobile", {"viewport": {"width": 390, "height": 844}, "is_mobile": True, "has_touch": True}),
+        ):
+            browser = playwright.chromium.launch(headless=True, args=CHROMIUM_ARGS)
+            page = browser.new_page(ignore_https_errors=IGNORE_HTTPS_ERRORS, **options)
+            errors: list[str] = []
+            page.on("pageerror", lambda exc, sink=errors: sink.append(str(exc)))
+            run_owner_flow(page, size)
+            assert errors == []
+            browser.close()
