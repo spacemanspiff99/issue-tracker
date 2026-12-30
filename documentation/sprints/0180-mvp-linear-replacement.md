@@ -318,7 +318,7 @@ Gate so far:
 
 Decisions made in `0197` (the first two are recorded in ADR 0204 §4):
 - A project's public `id` is `uuid5` of its row id. There is no migration and the value is stable (ADR 0204 §4).
-- Query limits (PR #64 reviews): depth 10, 64 response keys per selection, worst-case cost 60,000 (leaves included), refused before execution with `QUERY_TOO_COMPLEX`; responses over 8 MiB stop with `RESPONSE_TOO_LARGE`. The heaviest real trace query costs 46,001 (ADR 0204 §4).
+- Query limits (PR #64 reviews): depth 10, 64 response keys per selection, worst-case cost 60,000 (leaves included), refused before execution with `QUERY_TOO_COMPLEX`; documents over 15,000 tokens or 10,000 selections are refused; responses over 8 MiB stop with `RESPONSE_TOO_LARGE`; unbounded text is read only when selected. The heaviest real trace query costs 46,001 (ADR 0204 §4).
 - `Initiative.url` names `/initiatives/{id}`, which has no web route until `0188`.
 
 Still out of scope here: `0200` MCP compat tools and the `0188` owner UI.

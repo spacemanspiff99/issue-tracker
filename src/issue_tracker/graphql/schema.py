@@ -3,9 +3,9 @@
 Errors:
 * Parse and validation errors, and variables that do not coerce, come back as errors[] with HTTP
   200, like Linear, with ``extensions.code`` GRAPHQL_PARSE_FAILED, GRAPHQL_VALIDATION_FAILED or
-  BAD_USER_INPUT. A query past the depth or size limits (limits.py) is a validation error with
-  code QUERY_TOO_COMPLEX and is never executed.
-* A response whose resolved values pass MAX_RESPONSE_BYTES is abandoned mid-execution and replaced
+  BAD_USER_INPUT. A query past the token, depth or size limits (limits.py) gets one error with
+  code QUERY_TOO_COMPLEX, before graphql-core's rules run, and is never executed.
+* A response whose escaped keys and values pass MAX_RESPONSE_BYTES is abandoned mid-execution and replaced
   by one error with code RESPONSE_TOO_LARGE and data null. A mutation that already committed
   stays committed; mutation payloads are small, so in practice this only stops reads.
 * A DomainError raised by a service becomes an error with code NOT_FOUND (unknown ids, other
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import logging
 from functools import lru_cache
+from json.encoder import encode_basestring
 from pathlib import Path
 from typing import Any
 
@@ -30,35 +31,37 @@ from graphql import (
     build_schema,
     execute,
     parse,
-    specified_rules,
     validate,
 )
 from graphql.error import GraphQLSyntaxError
 
-from issue_tracker.graphql.context import GraphQLContext
-from issue_tracker.graphql.limits import query_limits_rule
+from issue_tracker.graphql.context import MAX_RESPONSE_BYTES, GraphQLContext, ResponseTooLarge
+from issue_tracker.graphql.limits import CODE as TOO_COMPLEX
+from issue_tracker.graphql.limits import MAX_TOKENS, check_limits
 from issue_tracker.graphql.resolvers import RESOLVERS
 from issue_tracker.graphql.scalars import install_scalars
+from issue_tracker.services.text_loading import defer_large_text
 from issue_tracker.services.tracker import DomainError
 
 SDL_PATH = Path(__file__).with_name("schema.graphql")
 LOGGER = logging.getLogger("issue_tracker.graphql")
 MAX_QUERY_CHARS = 100_000
-MAX_RESPONSE_BYTES = 8 * 1024 * 1024
-FIELD_OVERHEAD = 16  # bytes charged per resolved field for its key and JSON punctuation
-
-
-class ResponseTooLarge(BaseException):  # noqa: N818
-    """Aborts execution once the resolved values pass MAX_RESPONSE_BYTES.
-
-    A BaseException, because graphql-core turns every Exception raised by a resolver into a
-    per-field error and carries on; this must stop the whole request instead.
-    """
+FIELD_OVERHEAD = 16  # bytes charged per resolved field for quotes and JSON punctuation
+SCALAR_SIZE = 32  # bytes charged for a value that is not a string (numbers, booleans, date-times)
 
 
 def _charge(info, value: Any) -> None:
+    """Count what JSONResponse will send for one field: its key and its value, escaped.
+
+    JSONResponse uses ensure_ascii=False, so strings are UTF-8 with quotes, backslashes and control
+    characters escaped (up to 6 bytes each). encode_basestring is the same C escaper.
+    """
+    size = FIELD_OVERHEAD + len(info.path.key)
+    if isinstance(value, str):
+        size += len(encode_basestring(value).encode("utf-8", "replace"))
+    elif value is not None and not isinstance(value, dict | list):
+        size += SCALAR_SIZE
     context = info.context
-    size = FIELD_OVERHEAD + (len(value.encode("utf-8", "replace")) if isinstance(value, str) else 0)
     context.response_bytes += size
     if context.response_bytes > MAX_RESPONSE_BYTES:
         raise ResponseTooLarge
@@ -149,15 +152,21 @@ def execute_request(payload: Any, context: GraphQLContext) -> dict:
 
     schema = get_schema()
     try:
-        document = parse(query)
+        document = parse(query, max_tokens=MAX_TOKENS)
     except GraphQLSyntaxError as exc:
+        if "Parsing aborted" in exc.message:  # the token limit
+            return {"errors": [_error(exc.message.removeprefix("Syntax Error: "), TOO_COMPLEX)]}
         return {"errors": [_format(exc, "GRAPHQL_PARSE_FAILED")]}
     except RecursionError:
         return {"errors": [_error("Query is nested too deeply", "GRAPHQL_PARSE_FAILED")]}
     try:
-        # The size and depth limits run with the standard rules, before anything executes.
-        rules = [query_limits_rule(variables), *specified_rules]
-        validation_errors = validate(schema, document, rules)
+        # The limits are checked first: they are cheap, and graphql-core's rules never see a
+        # document past them.
+        limit_error = check_limits(schema, document, variables)
+        if limit_error is not None:
+            return {"errors": [_format(limit_error, TOO_COMPLEX)]}
+        validation_errors = validate(schema, document)
+        defer_large_text(context.session)
         if validation_errors:
             return {"errors": [_format(e, "GRAPHQL_VALIDATION_FAILED") for e in validation_errors]}
         result = execute(

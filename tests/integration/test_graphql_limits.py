@@ -258,15 +258,10 @@ def test_response_keys_are_counted_after_merging_fragments(seeded):
     assert seeded.gql.raw(ok).json().get("errors") is None
 
 
-def test_field_visit_budget(seeded, never_execute):
-    """64 x (1 + 62 + 2 x (1 + 63)) = 12,224 field nodes, each selection set within 64 keys."""
-    leaves62 = " ".join(f"l{n}:id" for n in range(62))
-    leaves63 = " ".join(f"l{n}:id" for n in range(63))
-    issue = 'issue(id:"WEA-9001") { ' + leaves62 + " p:parent { " + leaves63 + " } q:parent { " + leaves63 + " } }"
-    query = "{ " + " ".join(f"r{n}:{issue}" for n in range(64)) + " }"
-    assert len(query) < 100_000
-    body = seeded.gql.error(query, code=CODE)
-    assert "fields once fragments are expanded" in body["errors"][0]["message"]
+def test_selection_budget(seeded, never_execute):
+    """10,001 selections, all merging into one response key."""
+    body = seeded.gql.error("{ viewer { " + "id " * 10_000 + "} }", code=CODE)
+    assert "more than 10000 selections" in body["errors"][0]["message"]
 
 
 def test_response_size_guard_stops_execution(api_env):
