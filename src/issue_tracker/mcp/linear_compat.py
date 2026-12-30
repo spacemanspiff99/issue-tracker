@@ -28,6 +28,7 @@ from issue_tracker.services.milestones import MilestoneService
 from issue_tracker.services.pagination import as_utc, paginate
 from issue_tracker.services.relations import RelationService
 from issue_tracker.services.teams import TeamService, identifier, project_public_id
+from issue_tracker.services.text_loading import defer_large_text
 from issue_tracker.services.tracker import DomainError
 from issue_tracker.services.validation import MAX_ISSUE_LABELS
 
@@ -84,6 +85,7 @@ def list_issues(
     """List issues, newest first, without descriptions. createdAt/updatedAt mean "since" (-P7D or
     a date). team or project is required when there are several teams. includeArchived is ignored."""
     _check_fields(fields, LIST_ISSUE_FIELDS)
+    defer_large_text(session)  # no description is returned, so none is read
     teams = _teams(session, team)
     project_row = None
     if project is not None:
@@ -317,17 +319,15 @@ def _one_transaction(session) -> Iterator[None]:
 
     A service that rolls back on its own also discards the whole write, and its error propagates.
     """
-    commit = session.commit
-    session.commit = session.flush
+    session.commit = session.flush  # shadows Session.commit on this instance only
     try:
         yield
     except BaseException:
+        del session.commit
         session.rollback()
         raise
-    else:
-        commit()
-    finally:
-        session.commit = commit
+    del session.commit
+    session.commit()
 
 
 def _teams(session, ref: str | None) -> list:

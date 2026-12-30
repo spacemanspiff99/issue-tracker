@@ -6,13 +6,16 @@ Runs on SQLite by default and on PostgreSQL through TEST_DATABASE_URL.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from pathlib import Path
 
 import pytest
 from mcp.server.fastmcp.exceptions import ToolError
+from sqlalchemy import event
 
-from issue_tracker.domain.models import IssueEvent
+from issue_tracker.domain.models import Issue, IssueEvent, IssueLabelLink, IssueRelation, Project, Team
+from issue_tracker.mcp import linear_compat
 from issue_tracker.mcp import server as mcp_server
 from issue_tracker.services.comments import CommentService
 from issue_tracker.services.labels import LabelService
@@ -20,7 +23,7 @@ from issue_tracker.services.linear_issues import LinearIssueService
 from issue_tracker.services.milestones import MilestoneService
 from issue_tracker.services.relations import RelationService
 from issue_tracker.services.teams import TeamService
-from issue_tracker.services.tracker import IssueService, ProjectService
+from issue_tracker.services.tracker import DomainError, IssueService, ProjectService
 
 COMPAT = {
     "list_teams",
@@ -524,3 +527,85 @@ def test_existing_tools_keep_their_schemas(mcp):
     assert len(base) == 20 and set(schemas) == set(base) | COMPAT
     assert {name: schemas[name] for name in base} == base
     assert mcp_server.smoke()["tools"] == list(schemas)
+
+
+# -- large text (services/text_loading.py) ---------------------------------------------------------
+
+
+def test_large_text_comes_back_whole(mcp):
+    description, body = "d" * 300_000, "b" * 300_000
+    mcp("save_issue", id="WEA-9002", description=description)
+    created = mcp("save_comment", issueId="WEA-9002", body=body)
+    assert mcp("get_issue", id="WEA-9002")["description"] == description
+    for order in ("createdAt", "updatedAt"):
+        (comment,) = mcp("list_comments", issueId="WEA-9002", orderBy=order)["comments"]
+        assert (comment["id"], comment["body"]) == (created["id"], body), order
+
+
+def test_list_issues_never_selects_descriptions(mcp, engine):
+    statements: list[str] = []
+
+    def record(_conn, _cursor, statement, *_rest):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        assert len(mcp("list_issues", team="WEA", project="weather-app", query="the")["issues"]) == 2
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    assert any("issues.title" in s for s in statements)
+    assert not [s for s in statements if "issues.description" in s or "issues.acceptance_criteria" in s]
+
+
+# -- save_issue is one transaction -----------------------------------------------------------------
+
+
+def _rows(env) -> dict[str, object]:
+    """Everything a save_issue could leave behind, including both number counters."""
+    with env.maker() as s:
+        counts = {m.__name__: s.query(m).count() for m in (Issue, IssueLabelLink, IssueRelation, IssueEvent)}
+        counts["next_number"] = s.get(Team, env.wea).next_number
+        counts["next_sequence"] = {p.name: p.next_sequence for p in s.query(Project)}
+    return counts
+
+
+# Valid until the last step: the issue, labels, milestone, relatedTo and blocks are all written first.
+EVERYTHING = {
+    "project": "Relay67",
+    "title": "never",
+    "state": "Done",
+    "labels": ["bug", "theme:ux"],
+    "milestone": "R1 Launch",
+    "relatedTo": ["WEA-9001"],
+    "blocks": ["WEA-9002"],
+}
+
+
+def test_bad_last_step_after_a_full_create_leaves_nothing(mcp):
+    before = _rows(mcp.env)
+    assert "not found" in mcp.error("save_issue", **EVERYTHING, blockedBy=["WEA-9003", "WEA-424242"])
+    assert _rows(mcp.env) == before
+    assert mcp("save_issue", **EVERYTHING, blockedBy=["WEA-9003"])["identifier"] == "WEA-9004"
+    assert _rows(mcp.env)["next_number"] == before["next_number"] + 1
+
+
+def test_integrity_error_in_the_last_step_leaves_nothing(mcp, monkeypatch):
+    """A service that catches IntegrityError rolls back and raises; it never retries or commits."""
+    before = _rows(mcp.env)
+    # As if another writer added the edge after the duplicate check: the unique index refuses it.
+    monkeypatch.setattr(RelationService, "_find", lambda *_args: None)
+    assert "already has" in mcp.error("save_issue", **EVERYTHING, blockedBy=["WEA-9003", "WEA-9003"])
+    assert _rows(mcp.env) == before
+
+
+@pytest.mark.parametrize("blocked_by", [["WEA-9003"], ["WEA-424242"]], ids=["success", "failure"])
+def test_save_issue_restores_session_commit(mcp, blocked_by):
+    with mcp.env.maker() as s:
+        with contextlib.suppress(DomainError):
+            linear_compat.save_issue(s, **EVERYTHING, blockedBy=blocked_by)
+        assert s.commit.__func__ is type(s).commit
+        assert "commit" not in vars(s)
+        s.add(Team(key="NEW", name="New"))
+        s.commit()
+    with mcp.env.maker() as s:
+        assert s.query(Team).filter_by(key="NEW").count() == 1
