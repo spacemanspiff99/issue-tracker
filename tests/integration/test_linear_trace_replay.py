@@ -8,9 +8,10 @@ Every line of tests/fixtures/linear_traces/*.jsonl is accounted for by exactly o
   line's ``reads``; the harness checks that the set of keys equals ``reads`` exactly, so a read
   cannot be dropped silently.
 * NOT_API: lines that send nothing to the tracker (argparse errors, --help, workflow files).
-* DEFERRED: lines owned by another issue. MCP compat tools (0200) are strict xfails that probe the
-  MCP tool registry, so the gate fails as soon as 0200 registers a tool and the replay is not
-  written. GitHub automation (0199) is listed with its issue.
+* DEFERRED: lines owned by another issue (GitHub automation, 0199).
+
+Lines that ran through the Linear MCP (relay67 49-57) replay through the compat tools with FastMCP's
+call_tool. Reads of tools the ADR puts out of scope are listed in OUT_OF_SCOPE, never dropped.
 
 Lines whose GraphQL is not recorded (relay67 13, 46, 47, 48) are replayed with an inferred query and
 marked INFERRED, so the gap stays visible.
@@ -18,6 +19,7 @@ marked INFERRED, so the gap stays visible.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from datetime import UTC, datetime, timedelta
@@ -25,6 +27,7 @@ from pathlib import Path
 
 import pytest
 from linear_client import LinearPy, normalize_comment
+from mcp.server.fastmcp.exceptions import ToolError
 
 from issue_tracker.mcp import server as mcp_server
 from issue_tracker.services.comments import CommentService
@@ -1322,6 +1325,129 @@ def r_release_issue(w, rec):
     return {"tracking issue": data["identifier"]}
 
 
+# -- relay67 MCP lines (the Linear MCP tool names, served by the compat tools) -------------------
+
+
+def _mcp(w):
+    """call(tool, **arguments) -> decoded result, through the FastMCP layer."""
+    server = mcp_server.build_server(w.env.maker)
+
+    def call(tool, /, **arguments):
+        (content,) = asyncio.run(server.call_tool(tool, arguments))
+        return json.loads(content.text)
+
+    return call
+
+
+def mcp_get_issue(w, rec):
+    call = _mcp(w)
+    out = call("get_issue", id=w.ident("r2"), includeRelations=True, fields=["state", "relations"])
+    assert out == {"state": "Planned", "relations": out["relations"]} and out["relations"]["blockedBy"] == [
+        w.ident("r1")
+    ]
+    return {"state": out["state"], "relations": out["relations"]}
+
+
+def mcp_list_issues(w, rec):
+    out = _mcp(w)(
+        "list_issues",
+        team="WEA",
+        project="Relay67",
+        query="r67-",
+        limit=50,
+        fields=["identifier", "title", "state"],
+        createdAt="-P7D",
+        updatedAt="-P7D",
+        includeArchived=False,
+    )
+    assert {i["identifier"] for i in out["issues"]} == {w.ident(n) for n in ("r1", "r2", "r3", "work_done")}
+    return {key: [i[key] for i in out["issues"]] for key in ("identifier", "title", "state")}
+
+
+def mcp_list_comments(w, rec):
+    call = _mcp(w)
+    for order in ("createdAt", "updatedAt"):
+        first = call("list_comments", issueId=w.ident("umbrella"), limit=3, orderBy=order)
+        rest = call("list_comments", issueId=w.ident("umbrella"), limit=3, orderBy=order, cursor=first["nextCursor"])
+        comments = first["comments"] + rest["comments"]
+        assert len(first["comments"]) == 3 and len(comments) == 4 and rest["nextCursor"] is None
+        assert comments[0]["body"] == "[S-dev1-bbbb2222] after the handoff"
+    return {"comments[].body": [c["body"] for c in comments], "createdAt": [c["createdAt"] for c in comments]}
+
+
+def mcp_save_comment(w, rec):
+    call = _mcp(w)
+    body = "**Continuation prompt: from MCP**\n\n" + "x" * 2000
+    created = call("save_comment", issueId=w.ident("child"), body=body)
+    assert call("save_comment", id=created["id"], body=body + "\nedited") == created
+    newest = call("list_comments", issueId=w.ident("child"), limit=1)["comments"][0]
+    assert newest["body"].endswith("edited") and newest["author"] == "mcp"
+    return {"id": created["id"], "url": created["url"]}
+
+
+def mcp_save_issue_update(w, rec):
+    call = _mcp(w)
+    arguments = {
+        "id": w.ident("r2"),
+        "state": "In Progress",
+        "title": "R67-02 Wire up (started)",
+        "relatedTo": [w.ident("r3")],
+        "blockedBy": [w.ident("tracking")],
+        "removeBlocks": [],
+    }
+    # The trace also lists `patch`. Its meaning is not captured (ADR 0204 §6): refused, not applied.
+    with pytest.raises(ToolError, match="(?i)unsupported argument.*patch"):
+        call("save_issue", **arguments, patch="<description patch>")
+    assert call("get_issue", id=w.ident("r2"))["state"] == "Planned"
+    out = call("save_issue", **arguments)
+    # removeBlocks removes an edge the issue is the source of.
+    call("save_issue", id=w.ident("r1"), removeBlocks=[w.ident("r2")])
+    relations = call("get_issue", id=w.ident("r2"), includeRelations=True)["relations"]
+    assert relations["relatedTo"] == [w.ident("r3")] and relations["blockedBy"] == [w.ident("tracking")]
+    return {"state": out["state"]}
+
+
+def mcp_save_issue_create(w, rec):
+    out = _mcp(w)(
+        "save_issue",
+        team="WEA",
+        project="Relay67",
+        title="R67-05 From MCP",
+        description="d" * 4000,
+        priority=2,
+        state="Planned",
+        labels=["claude-session"],
+        milestone="R1 Launch",
+        relatedTo=[w.ident("r1")],
+        blocks=[w.ident("r2")],
+    )
+    assert out["state"] == "Planned" and out["url"].endswith(f"/i/{out['identifier']}")
+    return {"identifier": out["identifier"], "url": out["url"]}
+
+
+def mcp_list_milestones(w, rec):
+    names = [m["name"] for m in _mcp(w)("list_milestones", project="Relay67")]
+    assert names == ["R1 Launch", "R2 Polish"]
+    return {"milestones[].name": names}
+
+
+def mcp_save_milestone(w, rec):
+    out = _mcp(w)("save_milestone", project="Relay67", name="R3 Theme", description="<text>")
+    assert out["name"] == "R3 Theme" and UUID_RE.match(out["id"])
+    return {"id": out["id"], "name": out["name"]}
+
+
+def mcp_orientation(w, rec):
+    call = _mcp(w)
+    projects = call("list_projects", query="relay", limit=10)
+    assert [p["name"] for p in projects] == ["Relay67"]
+    # get_initiative and list_release_pipelines are out of scope (ADR 0204 §6): not served.
+    for tool in ("get_initiative", "list_release_pipelines"):
+        with pytest.raises(ToolError, match="Unknown tool"):
+            call(tool)
+    return {"projects": projects}
+
+
 REPLAYS = {
     ("weather-app", 2): wa_get,
     ("weather-app", 3): wa_get_fields,
@@ -1414,7 +1540,19 @@ REPLAYS = {
     ("relay67", 46): r_fetch_with_comments,
     ("relay67", 47): r_fetch_out,
     ("relay67", 48): r_release_issue,
+    ("relay67", 49): mcp_get_issue,
+    ("relay67", 50): mcp_list_issues,
+    ("relay67", 51): mcp_list_comments,
+    ("relay67", 52): mcp_save_comment,
+    ("relay67", 53): mcp_save_issue_update,
+    ("relay67", 54): mcp_save_issue_create,
+    ("relay67", 55): mcp_list_milestones,
+    ("relay67", 56): mcp_save_milestone,
+    ("relay67", 57): mcp_orientation,
 }
+
+# Reads of a replayed line that belong to a tool the ADR puts out of scope (§6).
+OUT_OF_SCOPE = {("relay67", 57): {"initiative": "get_initiative", "pipelines": "list_release_pipelines"}}
 
 # Lines whose GraphQL text is not in the trace, so the replayed query is inferred.
 INFERRED = {("relay67", 13), ("relay67", 46), ("relay67", 47), ("relay67", 48), ("weather-app", 41)}
@@ -1429,26 +1567,6 @@ NOT_API = {
 DEFERRED = {
     ("weather-app", 44): "0199: GitHub workflow checks the branch token; no tracker call",
     ("weather-app", 45): "0199: the poller moves issues on push/PR; the read side is replayed by line 46",
-    ("relay67", 49): "0200 MCP get_issue",
-    ("relay67", 50): "0200 MCP list_issues",
-    ("relay67", 51): "0200 MCP list_comments",
-    ("relay67", 52): "0200 MCP save_comment",
-    ("relay67", 53): "0200 MCP save_issue (update)",
-    ("relay67", 54): "0200 MCP save_issue (create)",
-    ("relay67", 55): "0200 MCP list_milestones",
-    ("relay67", 56): "0200 MCP save_milestone",
-    ("relay67", 57): "0200 MCP list_projects (get_initiative and list_release_pipelines are out of scope, ADR §6)",
-}
-MCP_TOOL = {
-    49: "get_issue",
-    50: "list_issues",
-    51: "list_comments",
-    52: "save_comment",
-    53: "save_issue",
-    54: "save_issue",
-    55: "list_milestones",
-    56: "save_milestone",
-    57: "list_projects",
 }
 
 
@@ -1476,15 +1594,10 @@ def test_every_distinct_op_and_flow_has_a_replay():
 def test_replay(world, key):
     record = TRACE[key]
     reads = REPLAYS[key](world, record)
-    assert set(reads) == set(record["reads"]), f"replay must cover exactly the trace's reads: {record['reads']}"
-
-
-@pytest.mark.parametrize("line", sorted(MCP_TOOL), ids=lambda n: f"relay67:{n}")
-@pytest.mark.xfail(strict=True, reason="0200: Linear MCP compat tools are not registered yet")
-def test_mcp_compat_line_awaits_0200(line):
-    """Strict xfail: once 0200 registers the tool, this passes, strict xfail fails the gate, and the
-    line must move into REPLAYS."""
-    assert MCP_TOOL[line] in mcp_server.smoke()["tools"]
+    skipped = set(OUT_OF_SCOPE.get(key, ()))
+    assert not skipped & set(reads)
+    expected = set(record["reads"])
+    assert set(reads) | skipped == expected, f"replay must cover exactly the trace's reads: {record['reads']}"
 
 
 def test_comment_normalization_matches_linear_py():

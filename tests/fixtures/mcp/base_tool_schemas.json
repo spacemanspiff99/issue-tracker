@@ -1,0 +1,520 @@
+{
+ "backup.artifact_check": {
+  "properties": {
+   "artifact_names": {
+    "items": {
+     "type": "string"
+    },
+    "title": "Artifact Names",
+    "type": "array"
+   },
+   "backend": {
+    "default": "restic",
+    "title": "Backend",
+    "type": "string"
+   }
+  },
+  "required": [
+   "artifact_names"
+  ],
+  "title": "backup_artifact_checkArguments",
+  "type": "object"
+ },
+ "backup.health": {
+  "properties": {
+   "project_id": {
+    "title": "Project Id",
+    "type": "integer"
+   }
+  },
+  "required": [
+   "project_id"
+  ],
+  "title": "backup_healthArguments",
+  "type": "object"
+ },
+ "backup.vibecoding_plan": {
+  "properties": {
+   "project_id": {
+    "title": "Project Id",
+    "type": "integer"
+   }
+  },
+  "required": [
+   "project_id"
+  ],
+  "title": "backup_vibecoding_planArguments",
+  "type": "object"
+ },
+ "category.list": {
+  "properties": {
+   "project_id": {
+    "title": "Project Id",
+    "type": "integer"
+   }
+  },
+  "required": [
+   "project_id"
+  ],
+  "title": "category_listArguments",
+  "type": "object"
+ },
+ "guidance_sync.create_proposal": {
+  "properties": {
+   "action": {
+    "title": "Action",
+    "type": "string"
+   },
+   "drift_id": {
+    "title": "Drift Id",
+    "type": "integer"
+   },
+   "issue_id": {
+    "title": "Issue Id",
+    "type": "integer"
+   },
+   "owner": {
+    "title": "Owner",
+    "type": "string"
+   },
+   "project_id": {
+    "title": "Project Id",
+    "type": "integer"
+   },
+   "verification_command": {
+    "title": "Verification Command",
+    "type": "string"
+   }
+  },
+  "required": [
+   "project_id",
+   "drift_id",
+   "action",
+   "issue_id",
+   "owner",
+   "verification_command"
+  ],
+  "title": "guidance_sync_create_proposalArguments",
+  "type": "object"
+ },
+ "guidance_sync.drift_list": {
+  "properties": {
+   "limit": {
+    "default": 20,
+    "title": "Limit",
+    "type": "integer"
+   },
+   "project_id": {
+    "title": "Project Id",
+    "type": "integer"
+   }
+  },
+  "required": [
+   "project_id"
+  ],
+  "title": "guidance_sync_drift_listArguments",
+  "type": "object"
+ },
+ "guidance_sync.health": {
+  "properties": {
+   "project_id": {
+    "title": "Project Id",
+    "type": "integer"
+   }
+  },
+  "required": [
+   "project_id"
+  ],
+  "title": "guidance_sync_healthArguments",
+  "type": "object"
+ },
+ "issue.add_dependency": {
+  "properties": {
+   "blocked_issue_id": {
+    "title": "Blocked Issue Id",
+    "type": "integer"
+   },
+   "blocker_issue_id": {
+    "title": "Blocker Issue Id",
+    "type": "integer"
+   }
+  },
+  "required": [
+   "blocker_issue_id",
+   "blocked_issue_id"
+  ],
+  "title": "issue_add_dependencyArguments",
+  "type": "object"
+ },
+ "issue.create": {
+  "properties": {
+   "acceptance_criteria": {
+    "title": "Acceptance Criteria",
+    "type": "string"
+   },
+   "category_id": {
+    "anyOf": [
+     {
+      "type": "integer"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Category Id"
+   },
+   "project_id": {
+    "title": "Project Id",
+    "type": "integer"
+   },
+   "title": {
+    "title": "Title",
+    "type": "string"
+   }
+  },
+  "required": [
+   "project_id",
+   "title",
+   "acceptance_criteria"
+  ],
+  "title": "issue_createArguments",
+  "type": "object"
+ },
+ "issue.get": {
+  "properties": {
+   "include_full": {
+    "default": false,
+    "title": "Include Full",
+    "type": "boolean"
+   },
+   "issue_id": {
+    "title": "Issue Id",
+    "type": "integer"
+   }
+  },
+  "required": [
+   "issue_id"
+  ],
+  "title": "issue_getArguments",
+  "type": "object"
+ },
+ "issue.search": {
+  "properties": {
+   "limit": {
+    "default": 20,
+    "title": "Limit",
+    "type": "integer"
+   },
+   "milestone": {
+    "default": "",
+    "title": "Milestone",
+    "type": "string"
+   },
+   "project_id": {
+    "anyOf": [
+     {
+      "type": "integer"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Project Id"
+   },
+   "query": {
+    "default": "",
+    "title": "Query",
+    "type": "string"
+   },
+   "status": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Status"
+   },
+   "unscheduled": {
+    "default": false,
+    "title": "Unscheduled",
+    "type": "boolean"
+   },
+   "view": {
+    "default": "all",
+    "title": "View",
+    "type": "string"
+   },
+   "workflow_state": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Workflow State"
+   }
+  },
+  "title": "issue_searchArguments",
+  "type": "object"
+ },
+ "issue.update_status": {
+  "properties": {
+   "close_note": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Close Note"
+   },
+   "closed_by": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Closed By"
+   },
+   "issue_id": {
+    "title": "Issue Id",
+    "type": "integer"
+   },
+   "originating_llm": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Originating Llm"
+   },
+   "status": {
+    "title": "Status",
+    "type": "string"
+   }
+  },
+  "required": [
+   "issue_id",
+   "status"
+  ],
+  "title": "issue_update_statusArguments",
+  "type": "object"
+ },
+ "next_action": {
+  "properties": {
+   "project_id": {
+    "title": "Project Id",
+    "type": "integer"
+   }
+  },
+  "required": [
+   "project_id"
+  ],
+  "title": "next_actionArguments",
+  "type": "object"
+ },
+ "project.list": {
+  "properties": {},
+  "title": "project_listArguments",
+  "type": "object"
+ },
+ "prompt.lint": {
+  "properties": {
+   "changed_paths": {
+    "anyOf": [
+     {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Changed Paths"
+   },
+   "project_types": {
+    "items": {
+     "type": "string"
+    },
+    "title": "Project Types",
+    "type": "array"
+   },
+   "prompt_text": {
+    "title": "Prompt Text",
+    "type": "string"
+   },
+   "risk_labels": {
+    "anyOf": [
+     {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Risk Labels"
+   }
+  },
+  "required": [
+   "prompt_text",
+   "project_types"
+  ],
+  "title": "prompt_lintArguments",
+  "type": "object"
+ },
+ "rule.resolve": {
+  "properties": {
+   "changed_paths": {
+    "anyOf": [
+     {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Changed Paths"
+   },
+   "include_full": {
+    "default": false,
+    "title": "Include Full",
+    "type": "boolean"
+   },
+   "project_types": {
+    "items": {
+     "type": "string"
+    },
+    "title": "Project Types",
+    "type": "array"
+   },
+   "risk_labels": {
+    "anyOf": [
+     {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Risk Labels"
+   }
+  },
+  "required": [
+   "project_types"
+  ],
+  "title": "rule_resolveArguments",
+  "type": "object"
+ },
+ "sprint.add_issue": {
+  "properties": {
+   "issue_id": {
+    "title": "Issue Id",
+    "type": "integer"
+   },
+   "sprint_id": {
+    "title": "Sprint Id",
+    "type": "integer"
+   }
+  },
+  "required": [
+   "sprint_id",
+   "issue_id"
+  ],
+  "title": "sprint_add_issueArguments",
+  "type": "object"
+ },
+ "sprint.create": {
+  "properties": {
+   "context": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Context"
+   },
+   "goal": {
+    "title": "Goal",
+    "type": "string"
+   },
+   "project_id": {
+    "title": "Project Id",
+    "type": "integer"
+   }
+  },
+  "required": [
+   "project_id",
+   "goal"
+  ],
+  "title": "sprint_createArguments",
+  "type": "object"
+ },
+ "sprint.get": {
+  "properties": {
+   "sprint_id": {
+    "title": "Sprint Id",
+    "type": "integer"
+   }
+  },
+  "required": [
+   "sprint_id"
+  ],
+  "title": "sprint_getArguments",
+  "type": "object"
+ },
+ "sync.next_actions": {
+  "properties": {
+   "project_types": {
+    "items": {
+     "type": "string"
+    },
+    "title": "Project Types",
+    "type": "array"
+   }
+  },
+  "required": [
+   "project_types"
+  ],
+  "title": "sync_next_actionsArguments",
+  "type": "object"
+ }
+}
