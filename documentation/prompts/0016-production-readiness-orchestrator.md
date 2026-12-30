@@ -5,7 +5,7 @@
 > plan: `k3s-production-release.md`.
 
 Paste everything below the line into a fresh Claude Code cloud session on `spacemanspiff99/issue-tracker`
-(environment `Issue-dev-cloud`), model `claude-opus-5-5`, effort `low` (`/effort low`).
+(environment `Issue-dev-cloud`), model `opus`, effort `low` (`/effort low`).
 
 ---
 
@@ -32,7 +32,7 @@ green. Every sub-session clones `main` and depends on it.
 ## Launching a sub-session
 
 Use `create_session` (claude-code-remote MCP; load via ToolSearch) with
-`source_url: https://github.com/spacemanspiff99/issue-tracker`, `model: claude-opus-5-5`,
+`source_url: https://github.com/spacemanspiff99/issue-tracker`, `model: opus`,
 `title: "<issue> <short name>"`, and this prompt shape (fill the brackets):
 
 ```
