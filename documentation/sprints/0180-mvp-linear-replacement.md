@@ -4,6 +4,8 @@ Status: active. Tracker sprint `0180` (created 2026-11-17) holds issues `0181`â€
 
 Open owner decisions (live deploy SHA, HTTPS, Kopia, advisor pin): [`0180-owner-decisions-2026-12-12.md`](0180-owner-decisions-2026-12-12.md). The advisor pin (D1) was superseded on 2026-12-30.
 
+Paused 2026-12-30. To resume, start from [`0180-resume-brief-2026-12-30.md`](0180-resume-brief-2026-12-30.md).
+
 Created: 2026-11-17
 
 Recommended model/reasoning: `deep` (Claude Opus at high effort, GPT-5.5 `high`). The work touches tracker state integrity, MCP contracts, backups, and deployment.
