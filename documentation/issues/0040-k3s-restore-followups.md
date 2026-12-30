@@ -1,7 +1,7 @@
 # Issue 0040: k3s Restore Follow-Ups (Silent Scale-Up, Safety-Dump Retention)
 
 Status: backlog
-Recommended model: claude-opus-5-5 high
+Recommended model: opus high
 Category gates: `IT-6`
 Sprint: Sprint 0007
 

@@ -5,7 +5,7 @@ home-lab k3s cluster (namespace `issue-tracker`), with UAT in `issue-tracker-uat
 Goal: the production deploy is a repeat of something already proven end to end on k3s UAT.
 
 Paste everything below the line into a fresh cloud session on `spacemanspiff99/issue-tracker`,
-model `claude-opus-5-5`, effort `medium` (`/effort medium`).
+model `opus`, effort `medium` (`/effort medium`).
 
 ---
 
@@ -39,7 +39,7 @@ checklist.
 ## Sub-session launch
 
 `create_session` with `source_url: https://github.com/spacemanspiff99/issue-tracker`,
-`model: claude-opus-5-5`, title `<issue> <name>`, prompt:
+`model: opus`, title `<issue> <name>`, prompt:
 
 ```
 Effort: [medium|high]. Read CLAUDE.md, then documentation/issues/[FILE]; load the skills it

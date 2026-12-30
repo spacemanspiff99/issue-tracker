@@ -1,7 +1,7 @@
 # Issue 0043: MCP Stdio Server Fails To Start With mcp 2.x
 
 Status: backlog
-Recommended model: claude-opus-5-5 high
+Recommended model: opus high
 Category gates: `IT-4`, `IT-6`
 Sprint: Sprint 0007
 

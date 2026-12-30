@@ -1,7 +1,7 @@
 # Issue 0045: `ruff check` Fails Inside The App Container
 
 Status: backlog
-Recommended model: claude-opus-5-5 low
+Recommended model: opus low
 Category gates: `IT-6`
 Sprint: Sprint 0007
 

@@ -1,7 +1,7 @@
 # Issue 0044: MCP `project.list` Has No Limit
 
 Status: backlog
-Recommended model: claude-opus-5-5 medium
+Recommended model: opus medium
 Category gates: `IT-4`
 Sprint: Sprint 0007
 
