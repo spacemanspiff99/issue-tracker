@@ -487,6 +487,41 @@ def test_owner_comments_and_manages_relations(ui: Ui):
         assert session.scalar(select(func.count(IssueRelation.id))) == 0
 
 
+def test_issue_page_loads_images_only_from_this_apps_assets(ui: Ui):
+    external = "https://evil.example/pixel.png"
+    issue = ui.issue("Images", description=f"![tracking]({external}) ![local](/health)")
+    with ui.env.maker() as session:
+        CommentService(session).create(issue, f"![c]({external})", "api_key", "host")
+        attachments = AttachmentService(session, BASE)
+        attachments.create(issue, "Remote picture", external)
+        attachments.create(issue, "Not an asset", f"{BASE}/health")
+
+    page = ui.get(f"/issues/{issue}")
+
+    assert "<img" not in page
+    assert page.count(f'href="{external}"') == 3 and ">tracking</a>" in page and "Remote picture</a>" in page
+
+
+def current_nav(page: str) -> list[str]:
+    return [label.strip() for label in re.findall(r'class="active"><span class="nav-icon">.</span>([^<]*)</a>', page)]
+
+
+def test_sidebar_highlights_the_section_even_after_a_refused_post(ui: Ui):
+    issue = ui.issue("Where am I")
+    with ui.env.maker() as session:
+        states = {s.name: s.uuid for s in session.get(Issue, issue).team.states}
+    assert current_nav(ui.get(f"/projects/{ui.project}/board")) == ["Board"]
+    refused = ui.post(f"/linear/issues/{issue}/state", {"state": states["Duplicate"], "from": "board"})
+    assert current_nav(refused.text) == ["Board"]
+    assert current_nav(ui.get(f"/projects/{ui.project}/issues")) == ["Issues"]
+    assert current_nav(ui.get(f"/issues/{issue}")) == ["Issues"]
+    assert current_nav(ui.post(f"/linear/issues/{issue}/comments", {"body": " "}).text) == ["Issues"]
+    assert current_nav(ui.get("/teams/WEA/api-keys")) == ["API keys"]
+    assert current_nav(ui.post("/teams/WEA/api-keys", {"name": " "}).text) == ["API keys"]
+    assert current_nav(ui.get("/teams/WEA/labels")) == ["Labels"]
+    assert current_nav(ui.get("/linear")) == ["Workspace"]
+
+
 # -- AC4: board -----------------------------------------------------------------------------------
 
 

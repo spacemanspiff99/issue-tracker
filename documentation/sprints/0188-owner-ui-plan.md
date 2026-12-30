@@ -45,6 +45,7 @@ Apart from the bulk "Sprint" action above, from `0188`:
 - **Issue list.** Filters are four select boxes with a Filter button, and paging is a "Next 50" link that keeps the filters in the URL. Search, saved views, grouping, sorting, chips, bulk edit and keyboard shortcuts are `0206`.
 - **No mockup.** The issue page, board, labels, API keys, workspace setup and initiative pages have none; they reuse the existing cards, badges and board styles. The board scrolls sideways, and a card moves by its own "Move to" control or by dragging.
 - **Phone width.** Linear-mode pages override the shell's column widths so that they fit 390 px. Legacy project pages do not fit (the sidebar strip makes them about 1200 px wide). That predates `0188` and was left unchanged.
+- **Images.** Descriptions and comments come from agents and other hosts, so only this app's stored assets (`/assets/...`, relative or on `APP_BASE_URL`) render as images. Any other image is an ordinary link, so opening an issue makes no request to another server or to another route of this one.
 
 ## STOP
 

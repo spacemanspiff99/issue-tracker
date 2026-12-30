@@ -34,6 +34,7 @@ from issue_tracker.services.relations import RelationService
 from issue_tracker.services.teams import TeamService
 from issue_tracker.services.tracker import DomainError
 from issue_tracker.services.uploads import INLINE_CONTENT_TYPES, AttachmentService, asset_url
+from issue_tracker.web.markdown import asset_source
 from issue_tracker.web.owner_common import linear_issue, linear_project, not_found, owner, templates
 
 router = APIRouter(default_response_class=HTMLResponse)
@@ -94,7 +95,7 @@ def issue_response(
         if upload is not None:
             # Relative, so the session cookie goes with it whatever host the owner browses to.
             url = asset_url(upload, "")
-            is_image = upload.content_type in INLINE_CONTENT_TYPES
+            is_image = upload.content_type in INLINE_CONTENT_TYPES and asset_source(url) is not None
         else:
             url = attachment.url if (attachment.url or "").lower().startswith(("http://", "https://")) else None
             is_image = False

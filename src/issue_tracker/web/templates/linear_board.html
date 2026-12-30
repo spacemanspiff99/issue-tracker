@@ -1,10 +1,12 @@
 {% extends "linear_base.html" %}
+{% set section = "board" %}
 {% block body %}
+<div class="board-page">
 <header class="board-header">
   <div><h1>{{ project.name }} board</h1></div>
   <a class="button-link" href="/projects/{{ project.id }}/issues">Issue list</a>
 </header>
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if error %}<p class="error linear-board-error">{{ error }}</p>{% endif %}
 <div class="linear-board">
   {% for column in columns %}
   <section class="board-column linear-column" data-state-name="{{ column.state.name }}" data-state="{{ column.state.uuid }}">
@@ -62,4 +64,5 @@
     });
   });
 </script>
+</div>
 {% endblock %}

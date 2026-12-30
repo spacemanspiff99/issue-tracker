@@ -460,6 +460,8 @@ def run_owner_flow(page: Page, size: str) -> None:
 
     page.click('.side-nav a:has-text("Labels")')
     expect(page.locator('input[value="release-7.1"]')).to_be_visible()
+    swatch = page.locator('input[type="color"]').first.bounding_box()
+    assert swatch["height"] >= 36 and swatch["width"] >= 48, swatch
     owner_shot(page, f"{size}-labels")
 
     # Issue page: rendered markdown, inline image, inert hostile text, comment, edit.
@@ -471,6 +473,13 @@ def run_owner_flow(page: Page, size: str) -> None:
     image.scroll_into_view_if_needed()
     expect(image).to_be_visible()
     page.wait_for_function("document.querySelector('#attachments img').naturalWidth > 0")
+    details = page.locator(".issue-sidebar").bounding_box()
+    description = page.locator("#description").bounding_box()
+    if size == "desktop":  # beside the content
+        assert details["x"] > description["x"] + description["width"]
+    else:  # straight after the description, not under the history
+        after = page.locator("#edit").bounding_box()
+        assert description["y"] < details["y"] < after["y"], (description, details, after)
     comment = f"Owner comment {suffix}"
     page.fill('#comments textarea[name="body"]', comment)
     page.click('button:has-text("Add comment")')
@@ -494,6 +503,11 @@ def run_owner_flow(page: Page, size: str) -> None:
     card.locator('select[name="state"]').select_option(label="Duplicate")
     card.locator('button:has-text("Move")').click()
     expect(page.locator(".error")).to_contain_text("requires a duplicate relation")
+    # The error banner and the first column keep the page's padding, under the header's text.
+    title_x = page.locator(".board-header h1").bounding_box()["x"]
+    for selector in (".board-page .error", ".linear-column"):
+        assert abs(page.locator(selector).first.bounding_box()["x"] - title_x) <= 2, (size, selector)
+    expect(page.locator(".side-nav a.active")).to_contain_text("Board")
     owner_shot(page, f"{size}-board")
 
     # List: filters are applied on the server and kept in the URL.
