@@ -1,4 +1,10 @@
-"""Create and update issues in Linear-mode projects (ADR 0204, issue 0190)."""
+"""Create and update issues in Linear-mode projects (ADR 0204, issue 0190).
+
+Every lookup and write takes an optional keyword-only team_id. API callers (GraphQL, issue 0197)
+pass the team of their key, and then an issue, project, state, label, parent or milestone of
+another team behaves exactly as if it did not exist. Web and stdio MCP callers have no team scope
+and omit it.
+"""
 
 from __future__ import annotations
 
@@ -14,14 +20,30 @@ from issue_tracker.domain.linear import (
     priority_to_stored,
     status_for_state_type,
 )
-from issue_tracker.domain.models import Issue, IssueRelation, Team, WorkflowState
+from issue_tracker.domain.models import (
+    Issue,
+    IssueLabelLink,
+    IssueRelation,
+    Label,
+    Project,
+    ProjectMilestone,
+    Team,
+    WorkflowState,
+)
 from issue_tracker.repositories.store import Repository, record_event
 from issue_tracker.services.teams import TeamService
 from issue_tracker.services.tracker import DomainError, slugify
-from issue_tracker.services.validation import cap_actor, reject_nul
+from issue_tracker.services.validation import (
+    MAX_INT32,
+    MAX_ISSUE_LABELS,
+    canonical_uuid,
+    cap_actor,
+    finite_float,
+    issue_title,
+    reject_nul,
+)
 
 _UNSET = object()
-MAX_INT32 = 2**31 - 1
 
 
 class LinearIssueService:
@@ -41,27 +63,32 @@ class LinearIssueService:
         state_id: int | None = None,
         parent_id: int | None = None,
         actor: str | None = None,
+        *,
+        label_ids: list[int] | None = None,
+        milestone_id: int | None = None,
+        team_id: int | None = None,
     ) -> Issue:
+        """Create a Linear issue. Labels and milestone are set in the same transaction."""
         actor = cap_actor(actor)  # capped to IssueEvent.actor and closed_by; NUL bytes refused
-        reject_nul(title, "Issue title")
+        title = issue_title(title)  # VARCHAR(240); NUL bytes refused
         reject_nul(description, "Issue description")
-        project = self.repo.get_project(project_id)
-        if project.team_id is None:
-            raise DomainError("Project is not in a Linear team; use the legacy issue form")
-        if not (title or "").strip():
-            raise DomainError("Issue title is required")
+        project = self._project(project_id, team_id)
         team = self.teams.get_team(project.team_id)
         state = self._state_for(team, state_id)
         if state.type == "duplicate":
             raise DomainError("An issue cannot be created as a duplicate; create it, relate it, then move it")
         stored_priority = self._priority(priority if priority is not None else 0)
+        labels = self._team_labels(team.id, label_ids or [])
+        milestone = self._milestone(project.id, milestone_id) if milestone_id is not None else None
+        parent = self._parent(team.id, parent_id) if parent_id is not None else None
+        # Every reference is validated above, before the counters are taken under lock.
         number = self._allocate_number(team.id)
         sequence = self.repo.allocate_sequence(project.id)
         issue = Issue(
             project_id=project.id,
             sequence=sequence,
             slug=slugify(sequence, title),
-            title=title.strip(),
+            title=title,
             description=description or None,
             acceptance_criteria="",
             priority=stored_priority,
@@ -71,8 +98,13 @@ class LinearIssueService:
             state_id=state.id,
             status=status_for_state_type(state.type),
         )
-        if parent_id is not None:
-            self._set_parent(issue, team.id, parent_id)
+        if parent is not None:
+            issue.parent_id = parent.id
+            issue.parent = parent
+        if milestone is not None:
+            issue.milestone_id = milestone.id
+            issue.milestone = milestone
+        issue.label_links = [IssueLabelLink(label=label) for label in labels]
         self._apply_close_fields(issue, state, actor)
         self.session.add(issue)
         try:
@@ -94,35 +126,76 @@ class LinearIssueService:
         state_id: object = _UNSET,
         parent_id: object = _UNSET,
         sort_order: object = _UNSET,
+        label_ids: object = _UNSET,
+        milestone_id: object = _UNSET,
         actor: str | None = None,
+        team_id: int | None = None,
     ) -> Issue:
+        """Update a Linear issue. label_ids replaces the label set; milestone_id None clears it.
+
+        Every input is validated before anything changes, and all changes commit together.
+        """
         actor = cap_actor(actor)  # capped to IssueEvent.actor and closed_by; NUL bytes refused
-        reject_nul(title, "Issue title")
         reject_nul(description, "Issue description")
-        issue = self.get(issue_id)
+        new_title = issue_title(title) if title is not _UNSET else _UNSET
+        new_sort = finite_float(sort_order, "sortOrder") if sort_order is not _UNSET else _UNSET
+        new_priority = self._priority(priority) if priority is not _UNSET else _UNSET
+        issue = self.get(issue_id, team_id=team_id)
         team = self.teams.get_team(issue.team_id)
+        labels = None
+        if label_ids is not _UNSET:
+            labels = self._team_labels(team.id, list(label_ids or []))  # type: ignore[call-overload]
+        milestone = _UNSET
+        if milestone_id is not _UNSET:
+            milestone = None if milestone_id is None else self._milestone(issue.project_id, int(milestone_id))
+        new_state = None
+        if state_id is not _UNSET and state_id != issue.state_id:
+            new_state = self._state_for(team, int(state_id))
+            if new_state.type == "duplicate" and not self._has_duplicate_relation(issue):
+                raise DomainError("Moving to a duplicate state requires a duplicate relation to the canonical issue")
         before = (issue.title, issue.description, issue.priority, issue.sort_order, issue.parent_id, issue.state_id)
-        if title is not _UNSET:
-            if not str(title or "").strip():
-                raise DomainError("Issue title is required")
-            issue.title = str(title).strip()
-        if description is not _UNSET:
-            issue.description = description or None
-        if priority is not _UNSET:
-            issue.priority = self._priority(priority)
-        if sort_order is not _UNSET:
-            issue.sort_order = float(sort_order)
+        before_labels = sorted(link.label.name for link in issue.label_links)
+        before_milestone = issue.milestone.name if issue.milestone else None
         if parent_id is not _UNSET:
             if parent_id is None:
                 issue.parent_id = None
+                issue.parent = None
             else:
                 self._set_parent(issue, team.id, int(parent_id))
-        if state_id is not _UNSET and state_id != issue.state_id:
-            self._transition(issue, team, int(state_id), actor)
+        if new_title is not _UNSET:
+            issue.title = new_title
+        if description is not _UNSET:
+            issue.description = description or None
+        if new_priority is not _UNSET:
+            issue.priority = new_priority
+        if new_sort is not _UNSET:
+            issue.sort_order = new_sort
+        if new_state is not None:
+            self._transition(issue, team, new_state, actor)
+        changed = False
+        if labels is not None and {label.id for label in labels} != {link.label_id for link in issue.label_links}:
+            issue.label_links = [IssueLabelLink(label=label) for label in labels]
+            after_labels = sorted(label.name for label in labels)
+            if after_labels != before_labels:
+                changed = True
+                message = f"Labels changed from [{', '.join(before_labels)}] to [{', '.join(after_labels)}]"
+                record_event(self.session, issue.id, "labels", message, actor)
+        if milestone is not _UNSET:
+            issue.milestone_id = milestone.id if milestone is not None else None
+            issue.milestone = milestone
+            after_milestone = milestone.name if milestone is not None else None
+            if after_milestone != before_milestone:
+                changed = True
+                message = f"Milestone changed from {before_milestone or '-'} to {after_milestone or '-'}"
+                record_event(self.session, issue.id, "milestone", message, actor)
         after = (issue.title, issue.description, issue.priority, issue.sort_order, issue.parent_id, issue.state_id)
-        if after == before:
+        if after != before:
+            changed = True
+            record_event(self.session, issue.id, "updated", "Issue fields updated", actor)
+        if not changed:
             return issue
-        record_event(self.session, issue.id, "updated", "Issue fields updated", actor)
+        # Link and milestone changes alone do not touch the issues row, so bump updated_at here.
+        issue.updated_at = datetime.now(UTC)
         self._commit("Issue update violates a database invariant")
         return issue
 
@@ -133,40 +206,70 @@ class LinearIssueService:
         except (TypeError, ValueError) as exc:
             raise DomainError("Priority must be an integer from 0 to 4") from exc
 
-    def get(self, issue_id: int) -> Issue:
-        issue = self.repo.get_issue(issue_id)
+    def get(self, issue_id: int, *, team_id: int | None = None) -> Issue:
+        issue = self.session.get(Issue, issue_id) if isinstance(issue_id, int) and 0 < issue_id <= MAX_INT32 else None
+        if issue is None or (team_id is not None and issue.team_id != team_id):
+            raise DomainError("Issue was not found")
         if issue.team_id is None:
             raise DomainError("Issue is not in a Linear team")
         return issue
 
-    def get_by_identifier(self, value: str) -> Issue:
-        parsed = parse_identifier(value or "")
+    def get_by_identifier(self, value: str, *, team_id: int | None = None) -> Issue:
+        parsed = parse_identifier(value) if isinstance(value, str) and "\x00" not in value else None
         if parsed is None:
-            raise DomainError(f"'{value}' is not an issue identifier like WEA-9001")
+            raise DomainError(f"'{str(value)[:40]}' is not an issue identifier like WEA-9001")
         key, number = parsed
         if number > MAX_INT32:  # Issue.number is INTEGER; PostgreSQL would raise a driver DataError
-            raise DomainError(f"Issue {key}-{number} was not found")
-        team = self.teams.get_team_by_key(key)
+            raise DomainError(f"Issue '{value.strip()[:40]}' was not found")
+        try:
+            team = self.teams.get_team_by_key(key, team_id=team_id)
+        except DomainError as exc:
+            raise DomainError(f"Issue {key}-{number} was not found") from exc
         issue = self.session.scalar(select(Issue).where(Issue.team_id == team.id, Issue.number == number))
         if issue is None:
             raise DomainError(f"Issue {key}-{number} was not found")
         return issue
+
+    def get_by_uuid(self, value: str, *, team_id: int | None = None) -> Issue:
+        key = canonical_uuid(value) if isinstance(value, str) else None
+        issue = None if key is None else self.session.scalar(select(Issue).where(Issue.uuid == key))
+        if issue is None or issue.team_id is None or (team_id is not None and issue.team_id != team_id):
+            raise DomainError("Issue was not found")
+        return issue
+
+    def resolve(self, ref: str, *, team_id: int | None = None) -> Issue:
+        """An issue by uuid or identifier (WEA-9001), as Linear's issue(id) accepts both."""
+        if isinstance(ref, str) and canonical_uuid(ref) is not None:
+            return self.get_by_uuid(ref, team_id=team_id)
+        try:
+            return self.get_by_identifier(ref, team_id=team_id)
+        except DomainError as exc:
+            raise DomainError("Issue was not found") from exc
+
+    def children_for(self, issue_ids: list[int], *, team_id: int) -> dict[int, list[Issue]]:
+        """Sub-issues of each issue (batch load for GraphQL), within the team only."""
+        result: dict[int, list[Issue]] = {issue_id: [] for issue_id in issue_ids}
+        if not issue_ids:
+            return result
+        rows = self.session.scalars(
+            select(Issue).where(Issue.parent_id.in_(issue_ids), Issue.team_id == team_id).order_by(Issue.id)
+        )
+        for row in rows:
+            result[row.parent_id].append(row)
+        return result
 
     def _state_for(self, team: Team, state_id: int | None) -> WorkflowState:
         if state_id is None:
             if team.default_state is None:
                 raise DomainError(f"Team {team.key} has no default workflow state")
             return team.default_state
-        state = self.session.get(WorkflowState, state_id)
+        state = self.session.get(WorkflowState, state_id) if 0 < state_id <= MAX_INT32 else None
         if state is None or state.team_id != team.id:
             raise DomainError("Workflow state was not found in this team")
         return state
 
-    def _transition(self, issue: Issue, team: Team, state_id: int, actor: str | None) -> None:
+    def _transition(self, issue: Issue, team: Team, new: WorkflowState, actor: str | None) -> None:
         old = issue.state
-        new = self._state_for(team, state_id)
-        if new.type == "duplicate" and not self._has_duplicate_relation(issue):
-            raise DomainError("Moving to a duplicate state requires a duplicate relation to the canonical issue")
         issue.state_id = new.id
         issue.state = new
         issue.status = status_for_state_type(new.type)
@@ -197,10 +300,42 @@ class LinearIssueService:
             is not None
         )
 
-    def _set_parent(self, issue: Issue, team_id: int, parent_id: int) -> None:
-        parent = self.session.get(Issue, parent_id)
+    def _project(self, project_id: int, team_id: int | None) -> Project:
+        project = self.session.get(Project, project_id) if 0 < project_id <= MAX_INT32 else None
+        if project is None or (team_id is not None and project.team_id != team_id):
+            raise DomainError("Project was not found")
+        if project.team_id is None:
+            raise DomainError("Project is not in a Linear team; use the legacy issue form")
+        return project
+
+    def _team_labels(self, team_id: int, label_ids: list[int]) -> list[Label]:
+        unique = list(dict.fromkeys(label_ids))
+        if len(unique) > MAX_ISSUE_LABELS:
+            raise DomainError(f"An issue can have at most {MAX_ISSUE_LABELS} labels")
+        labels = []
+        for label_id in unique:
+            label = self.session.get(Label, label_id) if 0 < label_id <= MAX_INT32 else None
+            if label is None or label.team_id != team_id:
+                raise DomainError("Label was not found in this issue's team")
+            labels.append(label)
+        return labels
+
+    def _milestone(self, project_id: int, milestone_id: int) -> ProjectMilestone:
+        milestone = self.session.get(ProjectMilestone, milestone_id) if 0 < milestone_id <= MAX_INT32 else None
+        if milestone is None:
+            raise DomainError("Milestone was not found")
+        if milestone.project_id != project_id:
+            raise DomainError("Milestone belongs to another project")
+        return milestone
+
+    def _parent(self, team_id: int, parent_id: int) -> Issue:
+        parent = self.session.get(Issue, parent_id) if 0 < parent_id <= MAX_INT32 else None
         if parent is None or parent.team_id != team_id:
             raise DomainError("Parent issue was not found in this team")
+        return parent
+
+    def _set_parent(self, issue: Issue, team_id: int, parent_id: int) -> None:
+        parent = self._parent(team_id, parent_id)
         if issue.id is not None:
             node: Issue | None = parent
             while node is not None:

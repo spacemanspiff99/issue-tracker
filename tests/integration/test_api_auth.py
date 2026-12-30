@@ -1,7 +1,8 @@
 """HTTP API-key authentication (ADR 0204 §5 and §7, issue 0187; IT-5).
 
-No API route is mounted yet (/graphql is issue 0197), so these tests add a test-only route to the
-real application that depends on require_api_key.
+These tests add a test-only route to the real application that depends on require_api_key, so the
+dependency is checked on its own; POST /graphql (issue 0197) uses the same dependency and is covered
+by tests/integration/test_graphql_api.py.
 """
 
 from __future__ import annotations

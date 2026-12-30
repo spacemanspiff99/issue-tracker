@@ -42,11 +42,16 @@ def status_for_state_type(state_type: str) -> IssueStatus:
 
 
 def parse_identifier(value: str) -> tuple[str, int] | None:
-    """Split 'WEA-9001' into ('WEA', 9001); None when it is not an identifier."""
+    """Split 'WEA-9001' into ('WEA', 9001); None when it is not an identifier.
+
+    A number longer than 18 digits comes back as 10**18, which no issue has: int() of thousands of
+    digits raises ValueError (Python's int-conversion limit), and callers must answer "not found".
+    """
     match = _IDENTIFIER_RE.match(value.strip())
     if not match:
         return None
-    return match.group(1).upper(), int(match.group(2))
+    digits = match.group(2).lstrip("0") or "0"
+    return match.group(1).upper(), int(digits) if len(digits) <= 18 else 10**18
 
 
 def valid_team_key(key: str) -> bool:

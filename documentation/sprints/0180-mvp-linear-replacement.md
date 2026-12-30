@@ -305,6 +305,24 @@ Gate so far:
 - Volume cleanup: `it_fix_quote_*`, `it_review_43_*`, `it_wt_0185_*`, `it_gate_0195_*`, `it_review_48_*`.
 - The untracked file `deployment/docker-compose.local.yml.bak-wea2644-*` in the main checkout. It is the owner's, so keep it or delete it.
 
+### `0197` and `0202` (branch `feat/0197-graphql`, 2026-12-14)
+
+`POST /graphql` (graphql-core 3.2, `src/issue_tracker/graphql/`) and `GET /i/{identifier}`, with team scope in every service lookup it uses. The replay harness is `tests/integration/test_linear_trace_replay.py`. It accounts for every trace line exactly once:
+- replayed: weather-app 43 lines, relay67 48 lines;
+- `NOT_API`: weather-app 1, 26, 36 and 43 send nothing to the tracker;
+- `DEFERRED`: weather-app 44 and 45 belong to `0199`; relay67 49–57 belong to `0200` and are strict xfails, so they fail the gate as soon as `0200` registers MCP tools.
+
+`INFERRED` fixtures do not record their GraphQL. Their replay reconstructs it from `linear.py` and should be confirmed by the repo session in `0203`:
+- relay67 13, 46, 47 and 48;
+- weather-app 41.
+
+Decisions made in `0197` (the first two are recorded in ADR 0204 §4):
+- A project's public `id` is `uuid5` of its row id. There is no migration and the value is stable (ADR 0204 §4).
+- Query limits (PR #64 reviews): depth 10, 64 response keys per selection, worst-case cost 60,000 (leaves included), refused before execution with `QUERY_TOO_COMPLEX`; documents over 15,000 tokens or 10,000 selections are refused; responses over 8 MiB stop with `RESPONSE_TOO_LARGE`; unbounded text is read only when selected. The heaviest real trace query costs 46,001 (ADR 0204 §4).
+- `Initiative.url` names `/initiatives/{id}`, which has no web route until `0188`.
+
+Still out of scope here: `0200` MCP compat tools and the `0188` owner UI.
+
 ### Resume brief (2026-12-16, project paused by the owner)
 
 A fresh session told only "go" starts here. This replaces the 2026-12-10 pause brief (PR #54, closed as superseded). Verify against `git log origin/dev`, `gh pr list` and the tracker before acting. Owner decisions are in [`0180-owner-decisions-2026-12-12.md`](0180-owner-decisions-2026-12-12.md).

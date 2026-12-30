@@ -141,7 +141,12 @@ These two columns are purely additive and don't change legacy behaviour.
 **Identifiers and URLs**
 - `issue(id)`, `team(id)` and `project(id)` accept a UUID or a key: `WEA-9001`, `WEA`, or an exact project name for projects.
 - An unknown id, or one from another team, is returned as an error with `extensions.code = "NOT_FOUND"` and `data: null`. The scripts handle that: relay67 checks for a null issue, and `linear.py` exits on errors. This is believed to match Linear but has not been checked. `0203` confirms it against Linear, and the `0202` expectations for relay67 trace lines 9 and 20 are written as this error.
-- `Issue.url` is `{APP_BASE_URL}/i/{identifier}`. A comment URL is that plus `#comment-{uuid}`. The `/i/{identifier}` web route redirects to the issue page and is added in `0197`.
+- `Issue.url` is `{APP_BASE_URL}/i/{identifier}`. A comment URL is that plus `#comment-{uuid}`. The `/i/{identifier}` web route redirects to the issue page and is added in `0197`. An identifier whose number is past 32 bits, including one with thousands of digits, is `NOT_FOUND` (a 404 on `/i/`). Leading zeros are ignored.
+- **Project ids (decided in `0197`).** `projects` has no `uuid` column. A project's GraphQL `id` is `uuid5(uuid5(NAMESPACE_URL, "issue-tracker:project"), str(projects.id))` (`project_public_id` in `services/teams.py`), so no migration is needed. Properties:
+  - The id is stable for the life of the row.
+  - It is the same in dev, UAT and live for the same row id. A data refresh therefore keeps project ids valid in the target.
+  - It is predictable from the row id, and so it is not a secret. That is safe because every lookup is team-scoped: a guessed id from another team is `NOT_FOUND`, the same as an unknown id.
+  - If projects ever gain a stored `uuid`, it must be backfilled with this value so that ids held by scripts keep working.
 
 **Authentication**
 - The key is sent in `Authorization`, either raw or as `Bearer <key>`.
@@ -156,6 +161,29 @@ These two columns are purely additive and don't change legacy behaviour.
 **Errors**
 - Query and validation errors return HTTP 200 with `errors[]`, like Linear.
 - Fields, filters or arguments missing from the SDL fail validation.
+
+**Query limits (added in the `0197` reviews)**
+- The type graph has cycles (`Issue.team → Team.projects → Project.issues → Issue.team`), and text fields have no length cap. So `graphql/limits.py` measures every operation before anything executes and before graphql-core's own validation rules run, and refuses the document with `extensions.code = "QUERY_TOO_COMPLEX"` (HTTP 200) when any of these is true:
+  - **Depth over 10** nested fields, with fragments expanded.
+  - **More than 64 response keys** (fields or aliases) in one selection set, counted after the fragments and inline fragments spread into it are merged. This stops alias floods.
+  - **Worst-case cost over 60,000**:
+    - Every field costs 1 per parent object, whether it is a leaf value (scalar, enum, `__typename`) or an object.
+    - A connection's `nodes` holds its `first` objects per connection: clamped to 0..250, 50 when omitted, 250 when not an integer.
+    - A field that runs its own query per parent object costs 100 more each time. That covers root fields, mutations, `Team.states`, `labels`, `projects`, `Project.issues`, `projectMilestones` and `Initiative.projects`. Batch-loaded issue connections do not.
+    - Aliases count separately, and a fragment counts each time it is spread.
+  - **More than 10,000 selections** (fields, fragment spreads and inline fragments) examined while measuring, counted across all operations of the document.
+  - **More than 15,000 tokens** in the document (comments included). The parser stops there. The largest trace document has 89 tokens.
+- Measuring is bounded per document: every selection examined draws on the one 10,000 budget, so the work does not grow with the number of operations. Within an operation each fragment is measured once per (type, page size) and reused, and costs saturate just past the ceiling. A fragment doubling chain is refused in milliseconds.
+- graphql-core's rules then see only documents within these limits. `OverlappingFieldsCanBeMerged`, the introspection depth rule and fragment reuse have budgets of their own in graphql-core 3.2.15, which is the required minimum (3.2.7 added the introspection rule; earlier 3.2 releases have validation denial-of-service bugs).
+- **Why these numbers.** They were measured over all 270 operations the `0202` replay sends:
+  - The most expensive real query is relay67 `set_linear_states.py` (lines 4-6), at **46,001**: `issues(first:100)` with `labels` and `inverseRelations{issue{state}}` left at the default 50.
+  - Next is `linear.py list --all`, at 28,101.
+  - 60,000 keeps the heaviest query with about 30% headroom.
+  - The 100-per-query weight caps a request at 600 per-parent queries.
+  - The deepest real query (relay67 `next_session.py`) has depth 9. No real selection set has more than 9 keys.
+- **Response size.** Cost bounds the number of values, not their size, because descriptions and comment bodies are unbounded. Execution therefore counts what will be sent: each value as escaped JSON, plus its response key. It stops a response that passes 8 MiB, which then returns `data: null` and one error with code `RESPONSE_TOO_LARGE`. A mutation that already committed stays committed; mutation payloads are small.
+- **Large text is read only on request.** `services/text_loading.py` leaves descriptions, comment bodies and the other unbounded text columns out of every SELECT of a `/graphql` request. A connection reads the columns its query selects with one query for the page, after checking their total size in SQL, so text that cannot fit in the response is not read. Single objects (`issue(id)`, mutation payloads) load them one at a time. Web pages, stdio MCP and the CLI are unchanged.
+- The request body is read with a streaming 2 MiB cap: a larger declared `Content-Length`, or a chunked body that passes 2 MiB, gets a 413 without the whole body being buffered. `labelIds` may name at most 100 labels per mutation.
 
 **Ignored inputs**
 - `estimate` is accepted and ignored, and `issueEstimationType` is `notUsed`.

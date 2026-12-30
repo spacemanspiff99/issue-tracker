@@ -8,7 +8,7 @@ import typing
 from issue_tracker.config import get_settings
 from issue_tracker.db import SessionLocal
 from issue_tracker.logging import configure_logging
-from issue_tracker.mcp import tools
+from issue_tracker.mcp import linear_compat, tools
 
 configure_logging(get_settings(), service="mcp")
 
@@ -37,6 +37,7 @@ def smoke() -> dict[str, object]:
             "rule.resolve",
             "prompt.lint",
             "sync.next_actions",
+            *linear_compat.TOOLS,
         ],
     }
 
@@ -50,7 +51,7 @@ def _session_tool(factory, fn):
     compared with integer columns. No return annotation is published, so the
     tool output contract stays unchanged.
     """
-    hints = typing.get_type_hints(fn)
+    hints = typing.get_type_hints(fn, include_extras=True)  # keeps Field bounds in the schema
     params = [
         param.replace(annotation=hints.get(param.name, inspect.Parameter.empty))
         for param in inspect.signature(fn).parameters.values()
@@ -67,18 +68,44 @@ def _session_tool(factory, fn):
     return tool
 
 
+def _compact_json(factory, fn):
+    """A Linear compat tool: one compact JSON text block, also for list results."""
+    tool = _session_tool(factory, fn)
+
+    def compact(**kwargs):
+        return json.dumps(tool(**kwargs), separators=(",", ":"), ensure_ascii=False)
+
+    compact.__name__, compact.__doc__, compact.__signature__ = tool.__name__, tool.__doc__, tool.__signature__
+    return compact
+
+
 def build_server(session_factory=None):
     """Register every stdio tool. Arguments are always forwarded to ``tools`` by keyword."""
     try:
         from mcp.server.fastmcp import FastMCP
+        from mcp.server.fastmcp.exceptions import ToolError
     except ImportError as exc:
         raise SystemExit("mcp package is required to run the stdio server") from exc
 
+    class Server(FastMCP):
+        async def call_tool(self, name, arguments):
+            # FastMCP drops unknown arguments silently. A dropped write (save_issue.patch) or
+            # filter would look like it worked, so the compat tools refuse them.
+            if name in linear_compat.TOOLS:
+                unknown = sorted(set(arguments) - set(inspect.signature(linear_compat.TOOLS[name]).parameters))
+                if "session" in arguments or unknown:
+                    listed = ", ".join(unknown or ["session"])[:200]
+                    raise ToolError(f"Unsupported argument for {name}: {listed}")
+            return await super().call_tool(name, arguments)
+
     factory = session_factory or SessionLocal
-    mcp = FastMCP("issue-tracker")
+    mcp = Server("issue-tracker")
 
     for name in smoke()["tools"]:
-        mcp.tool(name=name)(_session_tool(factory, getattr(tools, name.replace(".", "_"))))
+        if name in linear_compat.TOOLS:
+            mcp.tool(name=name)(_compact_json(factory, linear_compat.TOOLS[name]))
+        else:
+            mcp.tool(name=name)(_session_tool(factory, getattr(tools, name.replace(".", "_"))))
     return mcp
 
 
