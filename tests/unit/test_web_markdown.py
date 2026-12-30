@@ -7,7 +7,7 @@ from html.parser import HTMLParser
 
 import pytest
 
-from issue_tracker.web.markdown import render_markdown
+from issue_tracker.web.markdown import MAX_MARKDOWN_CHARS, render_markdown
 
 ALLOWED_TAGS = {
     "a", "blockquote", "br", "code", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "img", "li", "ol", "p",
@@ -82,3 +82,10 @@ def test_ordinary_markdown_renders_with_safe_link_attributes():
 def test_empty_and_nul_are_harmless():
     assert str(render_markdown(None)) == ""
     assert "<script" not in str(render_markdown("a\x00<script>"))
+
+
+def test_oversized_text_is_shown_escaped_without_being_parsed():
+    source = "**x** <script>\n" + "[" * MAX_MARKDOWN_CHARS
+    html = str(render_markdown(source))
+    assert html.startswith("<pre>") and "<strong>" not in html and "<script" not in html
+    assert "&lt;script&gt;" in html

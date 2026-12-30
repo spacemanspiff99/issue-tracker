@@ -9,8 +9,11 @@ from __future__ import annotations
 import re
 
 from markdown_it import MarkdownIt
-from markupsafe import Markup
+from markupsafe import Markup, escape
 
+# Real descriptions are a few KB. Parsing pathological input costs seconds per 100 KB, so longer
+# text is shown as it is.
+MAX_MARKDOWN_CHARS = 100_000
 _SCHEME = re.compile(r"^([a-z][a-z0-9+.\-]*):", re.IGNORECASE)
 _SAFE_SCHEMES = frozenset({"http", "https", "mailto"})
 
@@ -38,4 +41,8 @@ _MD.add_render_rule("image", _image)
 
 
 def render_markdown(text: str | None) -> Markup:
-    return Markup(_MD.render(text)) if text else Markup("")
+    if not text:
+        return Markup("")
+    if len(text) > MAX_MARKDOWN_CHARS:
+        return Markup("<pre>{}</pre>").format(escape(text))
+    return Markup(_MD.render(text))

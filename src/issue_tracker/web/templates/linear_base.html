@@ -3,11 +3,23 @@
    the navigation differs, and the legacy search and quick-create controls are left out. #}
 {% block extra_style %}
 <style>
+  /* Let wide content (the board) scroll inside the page instead of widening it. */
+  .app-main { grid-template-columns: minmax(0, 1fr); }
+  @media (max-width: 1000px) {
+    /* The nav strip scrolls sideways instead of widening the page. */
+    .app-shell { grid-template-columns: minmax(0, 1fr); }
+    .app-sidebar, .side-nav { min-width: 0; }
+  }
   .linear-page { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
-  .linear-page form, .linear-page .surface-card { margin: 0; min-width: 0; }
+  .linear-page > * { min-width: 0; }
+  .linear-page form, .linear-page .surface-card, .linear-page table { margin: 0; }
+  .linear-page td { overflow-wrap: break-word; }
+  .linear-page td.linear-wrap { min-width: 10rem; }
   .linear-page h2 { margin: 0; }
+  .linear-page .timeline-list + form { margin-top: 1rem; }
   .linear-wrap { overflow-wrap: anywhere; }
   .linear-inline { background: none; border: 0; box-shadow: none; display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin: 0; padding: 0; }
+  .linear-inline.surface-card { background: #fff; border: 1px solid #e2e8f0; padding: 1rem; }
   .linear-inline > label { flex: 1 1 9rem; min-width: 0; }
   .linear-list { list-style: none; margin: 0; padding: 0; }
   .linear-row { display: grid; gap: .25rem .75rem; grid-template-columns: 6rem minmax(0, 1fr) minmax(0, 14rem) 6rem 7rem 6rem; align-items: center; padding: .65rem 1rem; border-bottom: 1px solid #f1f5f9; }
@@ -28,6 +40,7 @@
     .linear-row { grid-template-columns: auto auto minmax(0, 1fr); }
     .linear-row .linear-title, .linear-row .linear-labels { grid-column: 1 / -1; }
     .linear-board { padding: 1rem; }
+    .issue-page .issue-header { margin: -1rem -1rem 1rem; padding: 1rem; }
   }
 </style>
 {% endblock %}
